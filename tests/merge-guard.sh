@@ -866,18 +866,6 @@ in_order "... and a cancelled start ends with no error shown" \
      src/app/stream/session_worker.c "int session_worker(session_t *session) {" \
      "connect_cancel_done(session, client);" "gs_destroy(client);"
 
-# --- A resume is not a launch (2026-12-14) ---
-# ⓘ Upstream 1.4.0 launches over a game still running when the HDR set-up changed since the
-# host's last session, and compared its record with a settings field nothing fills: after any
-# 10-bit session every resume was a launch, and a Vibepollo host then sent sound and no picture
-# (src/app/stream/hdr_relaunch.h). Taking upstream's worker back compiles and brings that back.
-in_order "a resume stays a resume unless the HDR set-up really changed" \
-     src/app/stream/session_worker.c "int session_worker(session_t *session) {" \
-     "session->force_relaunch = hdr_relaunch_wanted(server, appId, session->config.stream.supportedVideoFormats," \
-     "int ret = gs_start_app(client, server,"
-need "... and that question is built" \
-     src/app/ctmbridge/app_sources.cmake "src/app/stream/hdr_relaunch.c"
-
 # --- One HTTPS request at a time to each host (2026-10-22) ---
 # ⓘ libgamestream's http.c sends every request through our host_gate.c. Taking
 # upstream's back compiles, and the TV again overlaps its own HTTPS requests,

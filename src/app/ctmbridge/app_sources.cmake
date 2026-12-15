@@ -32,7 +32,6 @@ target_sources(moonlight-lib PRIVATE
         ${CMAKE_SOURCE_DIR}/src/app/stream/bridge_proof.c
         ${CMAKE_SOURCE_DIR}/src/app/stream/bridge_session.c
         ${CMAKE_SOURCE_DIR}/src/app/stream/connect_cancel.c
-        ${CMAKE_SOURCE_DIR}/src/app/stream/hdr_relaunch.c
         ${CMAKE_SOURCE_DIR}/src/app/stream/input/bridge_switch_hold.c
         ${CMAKE_SOURCE_DIR}/src/app/stream/input/lock_keys.c
         ${CMAKE_SOURCE_DIR}/src/app/stream/input/window_select.c
