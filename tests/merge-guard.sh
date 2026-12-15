@@ -648,6 +648,20 @@ need "the keyboard's place is built" \
 need "the marks are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_marks.c"
 
+# --- Upstream's button caps as a PlayStation pad's own buttons (rhoquinn8217, 2026-12-13) ---
+# Upstream draws every button hint as an Xbox pad's. With a DualSense, an Edge or a DS4 in
+# hand, src/app/ui/common/pad_hint.c puts that pad's own symbols into upstream's caps: ONE
+# line in upstream's button_hint_cap(), after it has dressed the cap (ours reads the cap's
+# ring, background and padding there, to give them back). Losing it compiles, and every
+# hint is an Xbox pad's letter again.
+need "upstream's button caps are handed to ours" \
+     src/app/ui/common/button_hint.c "pad_hint_cap_made(cap, label, button);"
+in_order "... after upstream has dressed them" \
+     src/app/ui/common/button_hint.c "lv_obj_t *button_hint_cap" \
+     "lv_label_set_text_static(label, button == UI_BUTTON_LB" "pad_hint_cap_made(cap, label, button);"
+need "the caps' PlayStation symbols are built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
+
 # --- the touchpad follows Virtual Mouse (rhoquinn8217, 2026-10-20) ---
 # While Virtual Mouse lends the touchpad, two fingers pressed are the bridge
 # gesture, not upstream's right click (input/bridge_override.h). Losing either

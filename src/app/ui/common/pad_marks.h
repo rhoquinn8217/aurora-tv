@@ -79,12 +79,23 @@ typedef enum {
 lv_obj_t *pad_mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
                           lv_color_t color);
 
+/* A mark for a place that has a ring of its own (upstream's button caps:
+ * ui/common/pad_hint.h), in strokes `stroke` pixels wide, that ring's. A round
+ * button's is without its circle: only what the circle holds, where and as large as in
+ * a mark `height` high. */
+lv_obj_t *pad_mark_create_bare(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
+                               lv_color_t color, lv_coord_t stroke);
+
 /* This pad pressed something. */
 void pad_family_note(SDL_JoystickID instance_id);
 
 /* The set for the pad that pressed last, or the first connected if that one has
  * gone. With no pad at all, the PlayStation set: this project's pad. */
 pad_family_t pad_family_current(void);
+
+/* Whether a pad is connected at all, or a set is forced: pad_family_current() gives
+ * the PlayStation set with none. */
+bool pad_family_present(void);
 
 /* For a picture of the set not in hand: `force` is a family, or -1 to follow the
  * pad again. Not saved. */

@@ -1,4 +1,5 @@
 #include "button_hint.h"
+#include "pad_hint.h"
 
 #include "app.h"
 
@@ -68,6 +69,7 @@ lv_obj_t *button_hint_cap(lv_obj_t *parent, ui_button_t button) {
         lv_obj_set_style_text_color(label, lv_color_white(), 0);
         lv_label_set_text_static(label, button == UI_BUTTON_LB ? "LB" : "RB");
     }
+    pad_hint_cap_made(cap, label, button);   /* This fork: a PlayStation pad's own symbols in place of the letters; see pad_hint.h. */
     return cap;
 }
 

@@ -13,6 +13,12 @@
 #define GRID_WIDE_SHOULDER 2400
 #define GRID_WIDE_TOUCHPAD 2800
 
+/* What a mark's drawing is told, packed into its handler's user data: the family in
+ * the low byte and the mark in the next, then whether it is drawn bare, without its
+ * circle, then its stroke in pixels (0: the page's own). */
+#define PACKED_BARE ((intptr_t) 1 << 16)
+#define PACKED_STROKE_SHIFT 17
+
 typedef struct {
     lv_draw_ctx_t *ctx;
     lv_area_t box;
@@ -233,9 +239,13 @@ static void draw_shoulder(const pen_t *pen, const lv_font_t *font, const char *n
     pen_words(pen, font, name);
 }
 
-/* What goes inside a round button's circle. */
-static void draw_round(const pen_t *pen, const lv_font_t *font, pad_mark_t mark, pad_family_t family) {
-    pen_circle(pen, 1000, 1000, 900);
+/* A round button: its circle, unless the place has a ring of its own (`circled` false:
+ * pad_mark_create_bare), and what goes inside it. */
+static void draw_round(const pen_t *pen, const lv_font_t *font, pad_mark_t mark, pad_family_t family,
+                       bool circled) {
+    if (circled) {
+        pen_circle(pen, 1000, 1000, 900);
+    }
     if (family == PAD_FAMILY_XBOX) {
         switch (mark) {
             case PAD_MARK_SOUTH:
@@ -347,8 +357,10 @@ static void mark_draw(lv_event_t *event) {
 static void mark_draw_body(lv_event_t *event) {
     lv_obj_t *obj = lv_event_get_target(event);
     const intptr_t packed = (intptr_t) lv_event_get_user_data(event);
-    const pad_mark_t mark = (pad_mark_t) (packed >> 8);
+    const pad_mark_t mark = (pad_mark_t) ((packed >> 8) & 0xff);
     const pad_family_t family = (pad_family_t) (packed & 0xff);
+    const bool bare = (packed & PACKED_BARE) != 0;
+    const lv_coord_t stroke = (lv_coord_t) (packed >> PACKED_STROKE_SHIFT);
 
     pen_t pen;
     pen.ctx = lv_event_get_draw_ctx(event);
@@ -356,8 +368,9 @@ static void mark_draw_body(lv_event_t *event) {
     pen.across = mark_is_touchpad(mark)   ? GRID_WIDE_TOUCHPAD
                  : mark_is_shoulder(mark) ? GRID_WIDE_SHOULDER
                                           : GRID_WIDE;
-    /* The page's stroke: 1.25 of the 20, and never thinner than two pixels. */
-    pen.stroke = LV_MAX(2, lv_area_get_height(&pen.box) * 125 / GRID_HIGH);
+    /* The page's stroke: 1.25 of the 20, and never thinner than two pixels; or the one
+     * the mark was made with. */
+    pen.stroke = stroke > 0 ? stroke : LV_MAX(2, lv_area_get_height(&pen.box) * 125 / GRID_HIGH);
     pen.color = lv_obj_get_style_text_color(obj, LV_PART_MAIN);
     lv_draw_line_dsc_init(&pen.line);
     pen.line.color = pen.color;
@@ -380,12 +393,12 @@ static void mark_draw_body(lv_event_t *event) {
     } else if (mark_is_shoulder(mark)) {
         draw_shoulder(&pen, font, shoulder_name(mark, family));
     } else {
-        draw_round(&pen, font, mark, family);
+        draw_round(&pen, font, mark, family, !bare);
     }
 }
 
-lv_obj_t *pad_mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
-                          lv_color_t color) {
+static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
+                             lv_color_t color, intptr_t how) {
     lv_obj_t *obj = lv_obj_create(parent);
     lv_obj_remove_style_all(obj);
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -398,9 +411,20 @@ lv_obj_t *pad_mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family
     /* The small type a legend is written in: a letter in a mark at a keyboard's
      * hint height still clears the circle. */
     lv_obj_set_style_text_font(obj, lv_theme_get_font_small(parent), 0);
-    const intptr_t packed = ((intptr_t) mark << 8) | (intptr_t) family;
+    const intptr_t packed = how | ((intptr_t) mark << 8) | (intptr_t) family;
     lv_obj_add_event_cb(obj, mark_draw, LV_EVENT_DRAW_MAIN, (void *) packed);
     return obj;
+}
+
+lv_obj_t *pad_mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
+                          lv_color_t color) {
+    return mark_create(parent, mark, family, height, color, 0);
+}
+
+lv_obj_t *pad_mark_create_bare(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
+                               lv_color_t color, lv_coord_t stroke) {
+    return mark_create(parent, mark, family, height, color,
+                       PACKED_BARE | ((intptr_t) LV_MAX(stroke, 0) << PACKED_STROKE_SHIFT));
 }
 
 /* ---------------------------------------------------------- whose marks -- */
@@ -447,4 +471,21 @@ pad_family_t pad_family_current(void) {
         }
     }
     return PAD_FAMILY_PLAYSTATION;
+}
+
+bool pad_family_present(void) {
+    if (s_forced >= 0) {
+        return true;
+    }
+    if (global == NULL) {
+        return false;
+    }
+    const short max = app_input_get_max_gamepads(&global->input);
+    for (short i = 0; i < max; ++i) {
+        const app_gamepad_state_t *pad = app_input_gamepad_state_by_index(&global->input, i);
+        if (pad != NULL && pad->controller != NULL) {
+            return true;
+        }
+    }
+    return false;
 }
