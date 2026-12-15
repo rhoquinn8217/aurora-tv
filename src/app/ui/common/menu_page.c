@@ -67,12 +67,18 @@ void menu_page_ring(lv_obj_t *button) {
 }
 
 /* A button of the theme's joins the default focus group as it is made, where there is
- * one. A page's buttons go into the group their page walks, so out of that one first. */
+ * one, and in an empty group it takes the focus at once. Taken out again it loses that
+ * focus, and the theme's change of colour over a tenth of a second starts, towards the
+ * colour the button had at that moment: the theme's grey. A button made on a page that
+ * is in view is first painted during that change, and LVGL paints nothing again when the
+ * change ends, so a pill stayed grey until the focus had been on it once (2026-12-15).
+ * ➡️ So a page's button is made with no default group to join: it never has that focus.
+ * Its page puts it into the group the page walks. */
 static lv_obj_t *button_create(lv_obj_t *parent) {
+    lv_group_t *joined = lv_group_get_default();
+    lv_group_set_default(NULL);
     lv_obj_t *button = lv_btn_create(parent);
-    if (lv_obj_get_group(button) != NULL) {
-        lv_group_remove_obj(button);
-    }
+    lv_group_set_default(joined);
     menu_page_ring(button);
     return button;
 }
