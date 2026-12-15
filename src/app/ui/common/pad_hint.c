@@ -8,12 +8,8 @@
 
 #include "pad_marks.h"
 
-/* ⭐ The colours of the four shapes, measured from rhoquinn8217's picture of them
- * (2026-12-13; the header). */
-#define COLOR_CROSS 0x6E8FDB
-#define COLOR_CIRCLE 0xE0536B
-#define COLOR_SQUARE 0xDB78C6
-#define COLOR_TRIANGLE 0x75EAE5
+/* ⓘ The colours of the four shapes are pad_marks.c's (pad_mark_color), which this fork's
+ * lists draw the same buttons in. */
 
 /* A shoulder button's outline: three quarters of the ring upstream gives a face cap
  * (button_hint.c: two dpx), as the words inside it are in ordinary type. */
@@ -35,14 +31,11 @@ typedef struct hint_t {
 } hint_t;
 
 /* A face button by where it sits (upstream's A is the one at the foot). */
-static const struct {
-    pad_mark_t mark;
-    uint32_t color;
-} k_faces[] = {
-        [UI_BUTTON_A] = {PAD_MARK_SOUTH, COLOR_CROSS},
-        [UI_BUTTON_B] = {PAD_MARK_EAST, COLOR_CIRCLE},
-        [UI_BUTTON_X] = {PAD_MARK_WEST, COLOR_SQUARE},
-        [UI_BUTTON_Y] = {PAD_MARK_NORTH, COLOR_TRIANGLE},
+static const pad_mark_t k_faces[] = {
+        [UI_BUTTON_A] = PAD_MARK_SOUTH,
+        [UI_BUTTON_B] = PAD_MARK_EAST,
+        [UI_BUTTON_X] = PAD_MARK_WEST,
+        [UI_BUTTON_Y] = PAD_MARK_NORTH,
 };
 
 static hint_t *s_hints = NULL;
@@ -67,14 +60,14 @@ static void hint_playstation(hint_t *hint) {
     /* Upstream gives a cap its height as a number: the small type's line and a little. */
     const lv_coord_t size = lv_obj_get_style_height(cap, LV_PART_MAIN);
     if (is_face(hint->button)) {
-        const lv_color_t color = lv_color_hex(k_faces[hint->button].color);
+        const lv_color_t color = pad_mark_color(k_faces[hint->button], PAD_FAMILY_PLAYSTATION, lv_color_white());
         const lv_coord_t ring = lv_obj_get_style_border_width(cap, LV_PART_MAIN);
         /* The shape where and as large as in a mark whose own circle, at nine tenths of
          * its height, would lie along the middle of upstream's ring; and in strokes as
          * wide as that ring, so the shape and its ring read as one mark. */
         const lv_coord_t height = (lv_coord_t) ((size - ring) * 10 / 9);
         lv_obj_set_style_border_color(cap, color, 0);
-        hint->mark = pad_mark_create_bare(cap, k_faces[hint->button].mark, PAD_FAMILY_PLAYSTATION, height, color,
+        hint->mark = pad_mark_create_bare(cap, k_faces[hint->button], PAD_FAMILY_PLAYSTATION, height, color,
                                           LV_MAX(2, ring));
     } else {
         /* The shoulder button's own outline in place of upstream's pill. */

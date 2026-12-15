@@ -662,6 +662,33 @@ in_order "... after upstream has dressed them" \
 need "the caps' PlayStation symbols are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
 
+# --- An Xbox pad's four colours in this fork's lists are upstream's (rhoquinn8217, 2026-12-14) ---
+# The lists at a locked Windows, at a prompt and in Desktop Mode draw a face button in
+# its own colour: a PlayStation pad's in ours, an Xbox pad's in the four of upstream's
+# button caps. Upstream's table keeps them to itself, so src/app/ui/common/pad_marks.c
+# holds a copy. ⓘ These four read UPSTREAM'S file: one that fails after a merge means
+# upstream changed that colour, and the copy in pad_marks.c is changed to match.
+need "upstream's A is the green the lists copy" \
+     src/app/ui/common/button_hint.c '{"A", 0x5DC21E}'
+need "upstream's B is the red the lists copy" \
+     src/app/ui/common/button_hint.c '{"B", 0xE8403A}'
+need "upstream's X is the blue the lists copy" \
+     src/app/ui/common/button_hint.c '{"X", 0x3A8BF0}'
+need "upstream's Y is the yellow the lists copy" \
+     src/app/ui/common/button_hint.c '{"Y", 0xF2C318}'
+need "... and the lists' copy of A is the same" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_A 0x5DC21E"
+need "... and of B" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_B 0xE8403A"
+need "... and of X" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_X 0x3A8BF0"
+need "... and of Y" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_Y 0xF2C318"
+need "the lists draw a face button in its own colour" \
+     src/app/ui/streaming/lock_numpad.c "pad_mark_color(mark, family, NUMPAD_MARK)"
+need "... and upstream's caps take a PlayStation pad's four from the same place" \
+     src/app/ui/common/pad_hint.c "pad_mark_color(k_faces\[hint->button\], PAD_FAMILY_PLAYSTATION"
+
 # --- A focused button's ring stays violet (rhoquinn8217, 2026-12-14) ---
 # Upstream v1.4.0 gave a focused button the ring of its focus colour, which is blue.
 # This fork's theme is violet (ML_COLOR_PRIMARY in the colours header), and a button's

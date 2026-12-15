@@ -427,6 +427,39 @@ lv_obj_t *pad_mark_create_bare(lv_obj_t *parent, pad_mark_t mark, pad_family_t f
                        PACKED_BARE | ((intptr_t) LV_MAX(stroke, 0) << PACKED_STROKE_SHIFT));
 }
 
+/* ------------------------------------------------- a face button's colour -- */
+
+/* ⭐ The four shapes: measured from rhoquinn8217's picture of them (2026-12-13;
+ * ui/common/pad_hint.h). */
+#define COLOR_CROSS 0x6E8FDB
+#define COLOR_CIRCLE 0xE0536B
+#define COLOR_SQUARE 0xDB78C6
+#define COLOR_TRIANGLE 0x75EAE5
+/* ⭐ An Xbox pad's four letters: upstream's own, the `faces` table of its
+ * button_hint.c, which keeps them to itself. ⚠️ Copied, so tests/merge-guard.sh has a
+ * rule for each: the day upstream changes one, the guard says so, and it is changed
+ * here to match. */
+#define COLOR_A 0x5DC21E
+#define COLOR_B 0xE8403A
+#define COLOR_X 0x3A8BF0
+#define COLOR_Y 0xF2C318
+
+lv_color_t pad_mark_color(pad_mark_t mark, pad_family_t family, lv_color_t otherwise) {
+    const bool xbox = family == PAD_FAMILY_XBOX;
+    switch (mark) {
+        case PAD_MARK_SOUTH:
+            return lv_color_hex(xbox ? COLOR_A : COLOR_CROSS);
+        case PAD_MARK_EAST:
+            return lv_color_hex(xbox ? COLOR_B : COLOR_CIRCLE);
+        case PAD_MARK_WEST:
+            return lv_color_hex(xbox ? COLOR_X : COLOR_SQUARE);
+        case PAD_MARK_NORTH:
+            return lv_color_hex(xbox ? COLOR_Y : COLOR_TRIANGLE);
+        default:
+            return otherwise;
+    }
+}
+
 /* ---------------------------------------------------------- whose marks -- */
 
 static SDL_JoystickID s_last_pad = -1;

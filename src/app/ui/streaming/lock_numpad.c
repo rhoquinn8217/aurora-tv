@@ -142,6 +142,16 @@ static lv_obj_t *words_create(lv_obj_t *parent, const char *words, const lv_font
     return label;
 }
 
+/* ⭐ A FACE BUTTON'S MARK IN ITS OWN COLOUR, in the three lists, the numpad and the
+ * question (rhoquinn8217, 2026-12-14: "Update our Desktop Mode Legend with the gui's
+ * colors for xbox button symbols and our newly colored ps symbols"): the cross, circle,
+ * square and triangle as upstream's caps show them with a PlayStation pad in hand
+ * (ui/common/pad_hint.h), an Xbox pad's A, B, X and Y in upstream's four. The other
+ * marks stay in the lists' own colour (ui/common/pad_marks.h, pad_mark_color). */
+static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height) {
+    return pad_mark_create(parent, mark, family, height, pad_mark_color(mark, family, NUMPAD_MARK));
+}
+
 static void key_create(lv_obj_t *parent, const char *words, bool digit, pad_mark_t mark, pad_family_t family) {
     lv_obj_t *key = box_create(parent);
     lv_obj_set_size(key, NUMPAD_KEY_W, NUMPAD_KEY_H);
@@ -158,7 +168,7 @@ static void key_create(lv_obj_t *parent, const char *words, bool digit, pad_mark
         lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, -NUMPAD_WORD_LIFT);
     }
 
-    lv_obj_t *drawn = pad_mark_create(key, mark, family, NUMPAD_KEY_MARK, NUMPAD_MARK);
+    lv_obj_t *drawn = mark_create(key, mark, family, NUMPAD_KEY_MARK);
     lv_obj_align(drawn, LV_ALIGN_TOP_RIGHT, -NUMPAD_KEY_INSET, NUMPAD_KEY_INSET);
 }
 
@@ -190,7 +200,7 @@ static void mark_row_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t fami
     lv_obj_t *row = row_create(parent);
     lv_obj_t *cell = box_create(row);
     lv_obj_set_size(cell, NUMPAD_MARK_CELL_W, mark_height(mark));
-    lv_obj_t *drawn = pad_mark_create(cell, mark, family, mark_height(mark), NUMPAD_MARK);
+    lv_obj_t *drawn = mark_create(cell, mark, family, mark_height(mark));
     lv_obj_center(drawn);
     words_create(row, words, lv_theme_get_font_small(parent));
 }
@@ -219,9 +229,9 @@ static void pieces_row_create(lv_obj_t *parent, pad_family_t family, const piece
         if (i == 0) {
             lv_obj_t *cell = box_create(row);
             lv_obj_set_size(cell, NUMPAD_MARK_CELL_W, mark_height(pieces[i].mark));
-            lv_obj_center(pad_mark_create(cell, pieces[i].mark, family, mark_height(pieces[i].mark), NUMPAD_MARK));
+            lv_obj_center(mark_create(cell, pieces[i].mark, family, mark_height(pieces[i].mark)));
         } else {
-            pad_mark_create(row, pieces[i].mark, family, mark_height(pieces[i].mark), NUMPAD_MARK);
+            mark_create(row, pieces[i].mark, family, mark_height(pieces[i].mark));
         }
     }
 }
@@ -572,7 +582,7 @@ static void answer_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family
     lv_obj_set_style_radius(button, LV_DPX(8), 0);
     lv_obj_set_style_pad_hor(button, LV_DPX(10), 0);
     lv_obj_set_style_pad_ver(button, LV_DPX(4), 0);
-    pad_mark_create(button, mark, family, NUMPAD_LEGEND_MARK, NUMPAD_MARK);
+    mark_create(button, mark, family, NUMPAD_LEGEND_MARK);
     words_create(button, words, lv_theme_get_font_small(button));
     lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, NULL);
 }
