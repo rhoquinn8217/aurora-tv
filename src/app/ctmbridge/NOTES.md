@@ -451,3 +451,27 @@ kept as they came: no keyboard grab through evdev, "Use mouse hardware" off for
 the stream, and no window grab.
 
 **Merge guard:** "upstream's webOS 6 rule does not hide the TV's cursor".
+
+## A focused button's ring
+
+**Where:** `src/app/lvgl/theme/lv_theme_moonlight.c`, `apply_cb()`, the rule for
+a button: the colour of its outline while it has the focus.
+
+Upstream v1.4.0 changed that colour from the theme's primary to its focus
+colour ("One focus colour across the app"). In upstream's theme the two are
+both blue, so little changes there. This fork's primary is violet
+(`ML_COLOR_PRIMARY` in `lv_theme_moonlight_colors.h`, ours since 2026-10-27)
+and its focus colour is upstream's blue, so with upstream's line every focused
+button on the app's own screens went from a violet ring to a blue one. The
+change arrives in a merge with no conflict.
+
+Shown the two side by side at the merge of v1.4.0, rhoquinn8217 (2026-12-14):
+"violet". So that one line names the primary colour again, as it did before
+v1.4.0.
+
+Left as upstream has them, blue: the Settings rows and the server window's
+cards (blue here before v1.4.0 too), the boxes for typing and a message
+window's buttons (new looks of v1.4.0), and the cards of the menu over a
+stream (their own colours, never the theme's).
+
+**Merge guard:** "a focused button's ring is the theme's violet".

@@ -662,6 +662,16 @@ in_order "... after upstream has dressed them" \
 need "the caps' PlayStation symbols are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
 
+# --- A focused button's ring stays violet (rhoquinn8217, 2026-12-14) ---
+# Upstream v1.4.0 gave a focused button the ring of its focus colour, which is blue.
+# This fork's theme is violet (ML_COLOR_PRIMARY in the colours header), and a button's
+# ring was violet up to v1.4.0: ONE word of ours in upstream's theme. It arrives with no
+# conflict. Losing it compiles, and every focused button's ring is blue.
+need "the theme's violet" \
+     src/app/lvgl/theme/lv_theme_moonlight_colors.h "#define ML_COLOR_PRIMARY  *0x8B5CF6"
+need "a focused button's ring is the theme's violet" \
+     src/app/lvgl/theme/lv_theme_moonlight.c "lv_obj_set_style_outline_color(obj, ml_color_hex(ML_COLOR_PRIMARY), LV_STATE_FOCUS_KEY);"
+
 # --- the touchpad follows Virtual Mouse (rhoquinn8217, 2026-10-20) ---
 # While Virtual Mouse lends the touchpad, two fingers pressed are the bridge
 # gesture, not upstream's right click (input/bridge_override.h). Losing either
