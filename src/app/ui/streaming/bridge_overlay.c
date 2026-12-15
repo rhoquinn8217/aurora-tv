@@ -24,14 +24,14 @@
  * set. The merge guard says when upstream changes one of the lines copied here.
  * ⓘ Three things differ, each on purpose:
  *   - 72 high where upstream's are 84, its own two with them, so that three rows of
- *     cards fit above Settings on a TV;
+ *     cards fit above Settings on a TV, and 64 on a screen wider than a TV's
+ *     (card_height(), below);
  *   - 8 at the sides where upstream has 10, and the words as wide as they are rather
  *     than cut to the card with dots: "Desktop Mode" is as wide as the room 10 leaves;
  *   - a card that is on is the theme's violet (this fork's accent,
  *     lv_theme_moonlight_colors.h) where upstream's is its blue. The focus ring is
  *     upstream's blue, which is this fork's focus colour everywhere too. */
 #define CARD_WIDTH LV_PCT(48)
-#define CARD_HEIGHT LV_DPX(72)
 #define CARD_RADIUS LV_DPX(12)
 #define CARD_PAD LV_DPX(10)
 #define CARD_PAD_SIDE LV_DPX(8)
@@ -40,6 +40,16 @@
 #define CARD_RING lv_color_hex(0x3B82F6)
 #define CARD_RING_WIDTH LV_DPX(3)
 #define CARD_ON ml_color_hex(ML_COLOR_PRIMARY_DIM)
+
+/* How high a card is. Three rows of 72, with what stands above and under them (the
+ * title, Settings, the two pills, the hints), need a screen 496 units tall. A 16:9
+ * one is 540. One that is wider is 480 whatever its size, as the app then takes its
+ * scale from the screen's height (ui_display_size() in ui/root.c): on a 3440x1440
+ * monitor the hints under the cards stood half below the screen's edge (2026-12-14).
+ * Three rows of 64 fit there. */
+static lv_coord_t card_height(void) {
+    return lv_disp_get_ver_res(NULL) >= LV_DPX(500) ? LV_DPX(72) : LV_DPX(64);
+}
 
 /* The points of the Bluetooth card's mark, which the line goes on reading. */
 static lv_point_t s_bt_mark[6];
@@ -355,7 +365,7 @@ static lv_obj_t *card_create(streaming_controller_t *controller, lv_obj_t *cards
     lv_obj_set_style_shadow_width(card, 0, 0);
     lv_obj_add_flag(card, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-    lv_obj_set_size(card, CARD_WIDTH, CARD_HEIGHT);
+    lv_obj_set_size(card, CARD_WIDTH, card_height());
     lv_obj_set_style_radius(card, CARD_RADIUS, 0);
     lv_obj_set_style_pad_all(card, CARD_PAD, 0);
     lv_obj_set_style_pad_hor(card, CARD_PAD_SIDE, 0);
@@ -442,7 +452,7 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
         if (theirs[i] == NULL) {
             continue;
         }
-        lv_obj_set_height(theirs[i], CARD_HEIGHT);
+        lv_obj_set_height(theirs[i], card_height());
         lv_obj_set_style_bg_color(theirs[i], CARD_ON, LV_STATE_CHECKED);
         lv_obj_set_style_bg_color(theirs[i], CARD_ON, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
         lv_group_remove_obj(theirs[i]);
