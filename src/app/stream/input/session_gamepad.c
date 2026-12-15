@@ -405,6 +405,13 @@ void stream_input_handle_caxis(stream_input_t *input, const SDL_ControllerAxisEv
         return;
     }
 
+    if (!vmouse_intercepted(input, gamepad) && session_input_is_vmouse_active(&input->vmouse)) {
+        // The right stick (or a trigger) can jump straight from deflected to rest in a single report,
+        // which is common over Bluetooth. Without this, the virtual mouse keeps its last non-zero
+        // vector and the cursor drifts on its own, or a trigger click stays pressed.
+        vmouse_set_vector(&input->vmouse, 0, 0);
+        vmouse_set_trigger(&input->vmouse, 0, 0);
+    }
     bridge_switch_hold_send(gamepad, input->input->activeGamepadMask, vmouse_intercepted(input, gamepad));
 }
 

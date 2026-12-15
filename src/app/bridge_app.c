@@ -239,7 +239,7 @@ void bridge_app_filter_events(SDL_EventFilter filter, void *userdata) {
     s_walking = 0;
     if (s_grab_later.due) {
         s_grab_later.due = false;
-        app_set_mouse_grab(s_grab_later.input, s_grab_later.grab);
+        app_input_apply_held_mouse_grab(s_grab_later.input, s_grab_later.grab);
     }
 }
 

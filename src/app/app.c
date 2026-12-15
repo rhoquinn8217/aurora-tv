@@ -2,6 +2,7 @@
 #include <SDL.h>
 #include <assert.h>
 #include "lvgl/lv_sdl_drv_input.h"
+#include "lvgl/input/lv_drv_sdl_key.h"
 #include "lvgl/lv_disp_drv_app.h"
 #include "lvgl/util/lv_app_utils.h"
 
@@ -30,6 +31,11 @@
 #include "profile/profile_manager.h"
 #include "util/log_overlay.h"
 
+#if TARGET_WEBOS
+#include "platform/webos/steam_ble.h"
+#include "stream/input/session_input.h"
+#endif
+
 PCONFIGURATION app_configuration = NULL;
 
 static void quit_confirm_cb(lv_event_t *e);
@@ -37,6 +43,10 @@ static void quit_confirm_cb(lv_event_t *e);
 static void libs_init(app_t *app, int argc, char *argv[]);
 
 app_t *global = NULL;
+
+#if TARGET_WEBOS
+static webos_steam_ble_state_t *steam_ble = NULL;
+#endif
 
 
 int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *argv[]) {
@@ -68,11 +78,44 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
     backend_init(&app->backend, app);
 
 #if TARGET_WEBOS
+    /* These hints live in the webOS SDL port. sdl2-compat's SDL2 headers do
+     * not declare them; SDL3 on webOS still reads the same hint strings. */
+#ifndef SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK "SDL_WEBOS_ACCESS_POLICY_KEYS_BACK"
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_EXIT "SDL_WEBOS_ACCESS_POLICY_KEYS_EXIT"
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_HOME "SDL_WEBOS_ACCESS_POLICY_KEYS_HOME"
+#define SDL_HINT_WEBOS_ACCESS_POLICY_RIBBON "SDL_WEBOS_ACCESS_POLICY_RIBBON"
+#define SDL_HINT_WEBOS_CURSOR_SLEEP_TIME "SDL_WEBOS_CURSOR_SLEEP_TIME"
+#define SDL_HINT_WEBOS_CURSOR_FREQUENCY "SDL_WEBOS_CURSOR_FREQUENCY"
+#define SDL_HINT_WEBOS_CURSOR_CALIBRATION_DISABLE "SDL_WEBOS_CURSOR_CALIBRATION_DISABLE"
+#endif
+#ifndef SDL_HINT_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES
+#define SDL_HINT_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES "SDL_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES"
+#endif
+#ifndef SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META "SDL_WEBOS_ACCESS_POLICY_KEYS_META"
+#endif
+#ifndef SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP
+#define SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP "SDL_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP"
+#endif
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK, "true");
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_EXIT, "true");
     /* Always capture Home (and Win, same policy class) so the TV does not steal them
      * before SDL. Latched at window creation — restart app after changing related settings. */
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_HOME, "true");
+    /* webOS 8 and later gate the keyboard super key behind its own policy; older
+     * releases ignore the property (upstream cf96ecc7). */
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_META, "true");
+    /* System key actions may launch apps over Aurora: the remote's Settings and "..." buttons
+     * are such actions, and "false" made them do nothing anywhere in the app. On webOS 26 the
+     * gamepad View button is one too (LG Gaming Portal), so Input -> "Block LG Gaming Portal
+     * while streaming" turns this off for the stream only (streaming.controller.c); the
+     * compositor re-reads the property from the live surface. */
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYACTION_LAUNCH_APP, "true");
+    /* webOS's network-input-service exposes the virtual Smart Remote (9998:9998) as a
+     * game controller, which became an extra gamepad on the host. SDL-webOS ignores it
+     * itself only from 2.30.12-webos.8; the SDL3 build Aurora ships does not (upstream 08cb7668). */
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, "0x9998/0x9998");
     SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_RIBBON, "false");
     SDL_SetHint(SDL_HINT_WEBOS_CURSOR_SLEEP_TIME, "5000");
     SDL_SetHint(SDL_HINT_WEBOS_CURSOR_FREQUENCY, "60");
@@ -81,12 +124,21 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
      * Switch-mode pad (including 8BitDo) from SDL HIDAPI and left rumble on
      * hid-nintendo, which never finishes on those clones (PR #78). */
     bridge_app_sdl_hints();
+    /* The Bluetooth LE Steam Controller (28de:1303): its feature report requests get no
+     * answer on webOS, and SDL's Steam driver sat in HIDIOCGFEATURE on the main thread
+     * for minutes, freezing the UI (issue #81). It is only a mouse and keyboard here
+     * anyway; over USB or its Puck it is a different product id and keeps SDL's driver. */
+    SDL_SetHint(SDL_HINT_WEBOS_HIDAPI_IGNORE_BLUETOOTH_DEVICES, "0x28de/0x1303");
+    /* NDL has to be initialized before SDL takes the video plane. On webOS 6
+     * (C1) DirectMediaInit fails once SDL video is up, and a second call from
+     * the audio and video drivers segfaults inside libNDL. webOS 11 (C5)
+     * tolerates the old order; doing NDL first keeps both on ndl-webos5. */
+    SS4S_PostInit(argc, argv);
 #else
     if (app->settings.syskey_capture) {
         SDL_SetHint(SDL_HINT_GRAB_KEYBOARD, "1");
     }
 #endif
-    // DO not init video subsystem before NDL/LGNC initialization
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0) {
         commons_log_fatal("APP", "Failed to initialize SDL video subsystem: %s", SDL_GetError());
         return -1;
@@ -96,6 +148,10 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
     commons_log_info("APP", "UI locale: %s (%s)", i18n_locale(), locstr("[Localized Language]"));
 
     app_input_init(&app->input, app);
+#if TARGET_WEBOS
+    /* BLE Steam Controllers send no input until someone exchanges the MTU (issue #81). */
+    steam_ble = webos_steam_ble_start();
+#endif
 
     app_ui_init(&app->ui, app);
     log_overlay_init();
@@ -103,7 +159,9 @@ int app_init(app_t *app, app_settings_loader *settings_loader, int argc, char *a
     global = app;
     bridge_app_started(app);
 
+#if !TARGET_WEBOS
     SS4S_PostInit(argc, argv);
+#endif
     return 0;
 }
 
@@ -115,6 +173,10 @@ void app_deinit(app_t *app) {
     app_ui_deinit(&app->ui);
     app_set_keep_awake(app, false);
     app_input_deinit(&app->input);
+#if TARGET_WEBOS
+    webos_steam_ble_stop(steam_ble);
+    steam_ble = NULL;
+#endif
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 
@@ -145,12 +207,28 @@ void app_run_loop(app_t *app) {
     app_process_events(app);
     lv_task_handler();
     loop_watch_mark("LVGL's task handler (timers, drawing, the screen's present)");
+#if TARGET_WEBOS
+    if (app->session != NULL && session_has_input(app->session)) {
+        stream_input_update_webos_gui(session_get_input(app->session));
+    }
+#endif
     SDL_Delay(1);
     loop_watch_end();
 }
 
 static int app_event_filter(void *userdata, SDL_Event *event) {
     app_t *app = userdata;
+#if TARGET_WEBOS
+    if (app->os_info.version.major == 6 && app->settings.show_logs && app->settings.syskey_capture &&
+        app->session != NULL && session_has_input(app->session) &&
+        (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP) &&
+        (event->key.keysym.scancode == SDL_SCANCODE_LGUI || event->key.keysym.scancode == SDL_SCANCODE_RGUI)) {
+        commons_log_info("Input", "Win SDL %s %s mods=0x%x repeat=%u",
+                         event->key.keysym.scancode == SDL_SCANCODE_LGUI ? "left" : "right",
+                         event->type == SDL_KEYDOWN ? "DOWN" : "UP",
+                         (unsigned) event->key.keysym.mod, (unsigned) event->key.repeat);
+    }
+#endif
     switch (event->type) {
         case SDL_APP_WILLENTERBACKGROUND: {
             // Interrupt streaming because app will go to background
@@ -175,6 +253,7 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
             switch (event->window.event) {
                 case SDL_WINDOWEVENT_FOCUS_GAINED:
                     app->focused = true;
+                    app_input_set_focused(&app->input, true);
                     break;
                 case SDL_WINDOWEVENT_FOCUS_LOST:
                     commons_log_debug("SDL", "Window event SDL_WINDOWEVENT_FOCUS_LOST");
@@ -185,6 +264,7 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
                     }
 #endif
                     app->focused = false;
+                    app_input_set_focused(&app->input, false);
                     break;
                 case SDL_WINDOWEVENT_SIZE_CHANGED:
                     lv_app_display_resize(lv_disp_get_default(), event->window.data1, event->window.data2);
@@ -244,6 +324,9 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
                 session_handle_input_event(app->session, event);
             }
             app_input_handle_event(&app->input, event);
+            if (app->ui.input.key.indev != NULL) {
+                lv_sdl_key_input_release_gamepad(app->ui.input.key.indev);
+            }
             return 0;
         }
         case SDL_JOYDEVICEADDED:

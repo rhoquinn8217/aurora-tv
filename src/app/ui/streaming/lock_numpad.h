@@ -10,7 +10,9 @@
  * as Windows is locked. It asks for no choice and it is not timed: the four seconds of
  * every other message do not fit something read while using it. ⓘ It takes no input, on
  * the system layer as the notices are. It goes while the overlay or the keyboard has
- * the input, and comes back as they close, as it was.
+ * the input, and comes back as they close, as it was. ⭐ Clear of upstream's stats panel
+ * while that is shown (2026-12-13): since upstream v1.4.0 the panel is at the top left too,
+ * and the list goes beside it, or under it when it is the bar across the top.
  *
  * ⭐ AND ONE LINE UNDER THE LIST, UP THE SAME WAY, while something ticked waits for the
  * unlock (rhoquinn8217, 2026-11-01: "Since we now have a word that can be read from

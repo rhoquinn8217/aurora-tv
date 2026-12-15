@@ -23,6 +23,7 @@
 #include <stdbool.h>
 #include "ss4s/video.h"
 #include "bridge_settings.h"
+#include "util/shortcuts.h"
 
 typedef struct window_state_t {
     int x, y, w, h;
@@ -37,6 +38,20 @@ enum {
 #define TOUCHPAD_SPEED_MAX 200
 #define TOUCHPAD_SPEED_DEFAULT 100
 
+/** NDL Opus passthrough (default; correct 5.1 on C5 + eARC bar). */
+#define SURROUND_51_PASSTHROUGH 0
+/**
+ * Client PCM in the NDL 6-channel slot order measured on C5/G5 + eARC bar:
+ * FL RR FR RL C LFE. Stops the dropouts, but on an LG 5.1 bar RL was silent and RR leaked to
+ * the front: LG's 6-channel PCM path is not discrete there. Kept for other bars (Sonos, #80).
+ */
+#define SURROUND_51_PCM 1
+
+/** Home screen game grid rows; the column count comes from apps_grid_columns(). */
+#define LAUNCHER_GRID_ROWS_MIN 1
+#define LAUNCHER_GRID_ROWS_MAX 3
+#define LAUNCHER_GRID_ROWS_DEFAULT 3
+
 typedef struct app_settings_t {
     STREAM_CONFIGURATION stream;
     int debug_level;
@@ -45,6 +60,9 @@ typedef struct app_settings_t {
     char *audio_device;
     char *language;
     bool sops;
+    // After a Wake-on-LAN packet, keep polling the host until it answers instead of leaving the
+    // user to press Retry. See WAKE_RETRY_TIMEOUT_MS in apps.controller.c for how long.
+    bool wol_keep_retrying;
     bool localaudio;
     bool fullscreen;
     window_state_t window_state;
@@ -63,6 +81,13 @@ typedef struct app_settings_t {
     bool touchpad_natural_scroll;
     bool swap_abxy;
     bool syskey_capture;
+    /** webOS: remote Home during a stream goes to the host as Windows Home (VK_HOME) instead of
+     * opening the TV home screen. Off by default (TV behaviour, as before v1.3.1). */
+    bool home_key_to_host;
+    /** webOS: while streaming, stop system key actions from opening another app over Aurora
+     * (on webOS 26 the gamepad View button opens the LG Gaming Portal). It also stops the remote's
+     * Settings and "..." buttons, so it is off by default and never applies outside a stream. */
+    bool block_tv_app_keys;
     bool hdr;   /* HDR10 (PQ) over HEVC Main10 or AV1 Main10 when host and decoder support it */
     /** Negotiate HEVC/AV1 Main10 without requiring HDR (SDR 10-bit; less banding). */
     bool force_10bit;
@@ -82,9 +107,25 @@ typedef struct app_settings_t {
     int idr_refresh_interval_ms;
     /**
      * Retired. Future-PTS V-Sync made PAN hitch worse on C5. Always 0 (present
-     * on arrival). Old moonlight.ini keys are ignored.
+     * on arrival). Old render_queue_frames keys are ignored.
      */
     int render_queue_frames;
+    /**
+     * webOS NDL Opus passthrough (5.1): fixed lead on audio stamps, in ms. Buffers that much
+     * audio in the TV's plane so late/bunched packets do not cut out; sound trails picture
+     * by the same amount. 0 = stamp on arrival (old behaviour).
+     */
+    int audio_lead_ms;
+    /**
+     * webOS 5.1 audio path: NDL Opus passthrough or client PCM (escape hatch for eARC bars
+     * where passthrough cut out before sequential stamps, #80). SURROUND_51_*.
+     */
+    int surround_51_mode;
+    /**
+     * webOS NDL Opus plane: step each audio stamp one frame past the previous one instead of
+     * reusing the arrival millisecond (repeated stamps cut 5.1 passthrough, #80). Default on.
+     */
+    bool audio_sequential_pts;
     bool show_stats_on_start;
     bool show_stats_compact;
     /** On-screen log overlay preference (Yellow cycles Off/Live/Frozen). */
@@ -118,6 +159,11 @@ typedef struct app_settings_t {
      * restarts without it is not tested yet.
      */
     bool stream_priority;
+    /** Home screen game grid rows (LAUNCHER_GRID_ROWS_MIN..MAX). Fewer rows mean larger covers. */
+    int launcher_grid_rows;
+    /** Stream menu shortcuts of the user's own, kept in the [shortcuts] section. */
+    shortcut_t custom_shortcuts[SHORTCUTS_CUSTOM_MAX];
+    int custom_shortcuts_count;
     char *conf_dir;
     char *ini_path;
     char *condb_path;
@@ -134,7 +180,9 @@ typedef struct audio_config_entry_t {
 extern const audio_config_entry_t audio_configs[];
 extern const size_t audio_config_len;
 
-#define CONF_NAME_MOONLIGHT "moonlight.ini"
+#define CONF_NAME_SETTINGS "aurora.ini"
+/** Settings file name before the Aurora rename; settings_read() moves it to CONF_NAME_SETTINGS once. */
+#define CONF_NAME_LEGACY_SETTINGS "moonlight.ini"
 #define CONF_NAME_HOSTS "hosts.ini"
 
 #define RES_MERGE(w, h) (((w) & 0xFFFF) << 16 | ((h) & 0xFFFF))
@@ -152,14 +200,14 @@ extern const size_t audio_config_len;
 
 void settings_initialize(app_settings_t *config, char *conf_dir);
 
-/** Re-apply built-in defaults and rewrite moonlight.ini. Keeps pairing keys. */
+/** Re-apply built-in defaults and rewrite aurora.ini. Keeps pairing keys. */
 void settings_restore_defaults(app_settings_t *config);
 
 bool settings_read(app_settings_t *config);
 
 bool settings_save(app_settings_t *config);
 
-/** Keep stream.fps aligned with client_refresh_rate_x100 when a fractional rate is set. */
+/** Same as settings_reconcile_refresh_rate: client_refresh_rate_x100 follows stream.fps, never the reverse. */
 void settings_sync_refresh_rate(app_settings_t *config);
 
 /** webOS: apply NTSC x100 only when use_ntsc_refresh for 30/60/120/240; else clear for presets. */
@@ -174,5 +222,13 @@ void settings_apply_ntsc_preset_refresh(app_settings_t *config, int nominal_fps)
 void settings_clear(app_settings_t *config);
 
 int settings_optimal_bitrate(const SS4S_VideoCapabilities *capabilities, int w, int h, int fps);
+
+/* The Bitrate slider's range, in kbps. */
+#define SETTINGS_BITRATE_MIN_KBPS 5000
+#define SETTINGS_BITRATE_MAX_KBPS 400000
+
+/** The bitrate a link measured at link_mbps carries: 80% of it (Nightjar's start share), in whole Mbps,
+ *  within the Bitrate slider's range. */
+int settings_bitrate_for_link(double link_mbps);
 
 bool audio_config_valid(int config);

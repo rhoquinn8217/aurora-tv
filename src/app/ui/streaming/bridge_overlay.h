@@ -1,39 +1,58 @@
-/* The streaming overlay's buttons of this fork's: Desktop Mode (desktop_mode.h,
- * 2026-11-11), with a check while it is on; USB Bridge, which opens the panel
- * (ctm_panel.h); DS5-USBIP, which asks the USB server on the host for its settings
- * window; and Controllers, which opens the Bluetooth controllers panel
- * (ui/common/bt_panel.h, 2026-10-29).
+/* The in-game menu's cards of this fork's: Desktop Mode (desktop_mode.h, 2026-11-11),
+ * with a check while it is on; USB Bridge, which opens the panel (ctm_panel.h);
+ * DS5-USBIP, which asks the USB server on the host for its settings window; and
+ * Bluetooth, which opens the Bluetooth Devices panel (ui/common/bt_panel.h,
+ * 2026-10-29).
  *
- * ⭐ FIRST TO FOURTH IN THE ROW SINCE 2026-11-11: upstream's Full keyboard and
- * Virtual Mouse come first in streaming.view.c, and are hidden here, Desktop Mode
- * taking their place. streaming.view.c makes these right after Virtual Mouse, so
- * that both their place in the row and their place in the focus order fall to its
- * right.
+ * ⭐ CARDS IN UPSTREAM'S PANEL SINCE ITS v1.4.0 (rhoquinn8217, 2026-12-13, of two
+ * pictures: "A"). Upstream replaced the row of buttons along the bottom with a panel on
+ * the right: cards two to a row, then Settings, Disconnect and Quit game. These four
+ * are the first of its cards, in its cards' look, and upstream's Shortcuts and Stats
+ * follow them. Until then they were buttons in that row, first to fourth since
+ * 2026-11-11.
  *
- * ⭐ USB Bridge and DS5-USBIP are HIDDEN RATHER THAN ABSENT when device bridging
- * is switched off: the overlay's focus order is built from the row's children,
- * and removing one shifts everything after it. ⓘ A hidden object keeps its place
- * and takes no focus. Controllers is always shown: pairing to the TV is not
- * bridging.
+ * ⭐ UPSTREAM'S KEYBOARD AND MOUSE CARDS ARE HIDDEN, Desktop Mode taking their place as
+ * it took the place of the two buttons they were (2026-11-11); Square opens the Full
+ * Keyboard in Desktop Mode. Hidden rather than removed, so that upstream's files stay
+ * as it wrote them. ⭐ And hidden, they do nothing (rhoquinn8217, 2026-12-13, of Y and
+ * X, the buttons upstream's menu gives the two: "do nothing while hidden"): not by
+ * those buttons, not by the remote's blue and green keys, which upstream sends to the
+ * middle of each card, and the focus never rests on one.
  *
- * ⭐ AND A CHECK ON DESKTOP MODE WHILE IT IS ON: a white circle with a green check
- * on its top right corner, as upstream's Virtual Mouse had from 2026-10-28 until
- * Desktop Mode replaced it (bridge_overlay.c). */
+ * ⭐ USB Bridge and DS5-USBIP are HIDDEN RATHER THAN ABSENT when device bridging is
+ * switched off. The cards after them close up, and the arrows follow the cards that
+ * are shown. Bluetooth is always shown: pairing to the TV is not bridging.
+ *
+ * ⭐ A CHECK ON DESKTOP MODE WHILE IT IS ON: a white circle with a green check at the
+ * card's top right, where upstream's cards name their button, and the card in the
+ * theme's violet, as upstream's Stats card is filled while the stats are pinned. The
+ * check is the one upstream's Virtual Mouse button had from 2026-10-28 until Desktop
+ * Mode replaced it.
+ *
+ * ⓘ ONE LINE IN UPSTREAM'S FILES makes all of this: the call in streaming.view.c, right
+ * after upstream's own four cards. Nothing is in its controller. The arrows are taken
+ * on the menu before upstream's handler sees them (LVGL's LV_EVENT_PREPROCESS), a click
+ * on a hidden card is stopped the same way, and a focus upstream's own code puts on a
+ * hidden card moves on to the first card shown. */
 
 #ifndef BRIDGE_OVERLAY_H
 #define BRIDGE_OVERLAY_H
+
+#include <stdbool.h>
 
 #include "lvgl.h"
 
 #include "streaming.controller.h"
 
-/* Makes the four buttons in the overlay's row, `actions`, with the overlay's own
- * button styles, and connects them; and hides upstream's Full keyboard and Virtual
- * Mouse, the row's last two buttons when this is called. */
-void bridge_overlay_buttons_create(streaming_controller_t *controller, lv_obj_t *actions);
+/* Makes the four cards first in `cards`, the box that holds the menu's cards, and
+ * connects them; hides upstream's Keyboard and Mouse cards; and gives upstream's
+ * Shortcuts and Stats, the last two made when this is called, the same height and
+ * their place after these in the focus order. */
+void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *cards);
 
-/* A key the overlay heard: Up from its row selects the stats' pin. True when
- * it took the key. From the overlay's own key handler (streaming.controller.c). */
-bool stats_pin_overlay_key(streaming_controller_t *controller, uint32_t key);
+/* Where upstream's stats panel is on the screen while it is shown, in the menu or pinned
+ * over the stream; false when it is not shown. Since upstream v1.4.0 the panel sits at
+ * the top left, where this fork's lists are (lock_numpad.c), which keep clear of it. */
+bool bridge_overlay_stats_area(lv_area_t *area);
 
 #endif /* BRIDGE_OVERLAY_H */

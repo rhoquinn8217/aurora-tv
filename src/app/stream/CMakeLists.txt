@@ -2,7 +2,9 @@ target_sources(moonlight-lib PRIVATE session.c
         session_events.c
         session_worker.c
         session_priv.c
-        adaptive_bitrate.c)
+        adaptive_bitrate.c
+        host_failure.c
+        link_hint.c)
 
 if (FEATURE_EMBEDDED_SHELL)
     target_sources(moonlight-lib PRIVATE embed_wrapper.c session_worker_embedded.c)

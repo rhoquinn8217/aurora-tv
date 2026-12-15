@@ -64,7 +64,9 @@ call with it.
 ## The mouse mode's flush
 
 **Where:** `src/app/app.c`, `app_process_events()`, and
-`src/app/input/app_input.c`, `app_set_mouse_grab()`.
+`src/app/input/app_input.c`, `apply_mouse_grab()`, which a stream's grab and,
+since upstream v1.3.4, a change of the window's focus both reach. (Before that
+merge the check sat in `app_set_mouse_grab()`, then the only way in.)
 
 When the mouse's mode really changes, `SDL_SetRelativeMouseMode` ends by
 dropping the mouse moves waiting in SDL's queue. Upstream changes it while
@@ -423,3 +425,29 @@ for it: it lists that part from the kernel and takes it with its device, as it
 takes any keyboard (2026-11-11).
 
 **Merge guard:** "a keyboard or mouse part is not opened as a controller".
+
+## The TV's cursor on webOS 6
+
+**Where:** `src/app/input/app_input.c`, `apply_mouse_grab()`, at its top, where
+upstream v1.4.0 returns early on webOS 6.
+
+Upstream's rule, part of a contributor's fix for Bluetooth mice and keyboards on
+webOS 6, never changes the mouse's mode there and hides the TV's cursor for as
+long as the stream holds the mouse. Every stream on a webOS 6 set, an LG C1
+among them, would then send positions with no cursor of the TV's on the screen.
+
+This fork decided the opposite on a C1 on 2026-10-11, in the block further down
+that function: in an absolute-mouse stream the TV's cursor stays, beside the
+host's, and switching the TV's cursor off makes the mouse relative, for games
+(`input/tv_cursor.c`). Asked at the merge of v1.4.0 which of the two a C1
+should do, rhoquinn8217 (2026-12-13): "Using the TV cursor on the C1 is
+necessary to use a stream for a desktop because it gives a better feeling to
+track the instantaneous TV cursor rather that the windows slightly lagging
+mouse cursor."
+
+So the early return is left out, and a webOS 6 set goes through the same lines
+as every set below webOS 9. Upstream's other webOS 6 rules from that fix are
+kept as they came: no keyboard grab through evdev, "Use mouse hardware" off for
+the stream, and no window grab.
+
+**Merge guard:** "upstream's webOS 6 rule does not hide the TV's cursor".

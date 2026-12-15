@@ -39,11 +39,12 @@ fi
 cd /tmp
 if [ ! -d arm-webos-linux-gnueabi_sdk-buildroot ] || \
    [ ! -f arm-webos-linux-gnueabi_sdk-buildroot/share/buildroot/toolchainfile.cmake ]; then
-    # Match CI / upstream (webos-a38c582): artifacts are suffixed with host arch.
+    # Match CI (.github/actions/build-webos): artifacts are suffixed with host arch.
+    SDK_VERSION=2026.08-webos
     SDK_ARCHIVE=arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
     if [ ! -f "${SDK_ARCHIVE}" ]; then
-        echo "Downloading webOS SDK (webos-a38c582)..."
-        curl -sL -O "https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/${SDK_ARCHIVE}"
+        echo "Downloading webOS SDK (${SDK_VERSION})..."
+        curl -sSL --fail -O "https://github.com/openlgtv/buildroot-nc4/releases/download/${SDK_VERSION}/${SDK_ARCHIVE}"
     fi
     echo "Extracting SDK..."
     tar -xzf "${SDK_ARCHIVE}"
@@ -75,7 +76,38 @@ AURORA_BUILD_OPTIONS="-DCMAKE_BUILD_TYPE=Release -DAURORA_TERMINAL_CONTROL=ON"
 if [ "${AURORA_RELEASE_BUILD:-0}" = "1" ]; then
     AURORA_BUILD_OPTIONS="-DCMAKE_BUILD_TYPE=RelWithDebInfo -DAURORA_TERMINAL_CONTROL=OFF"
 fi
-sed 's/\r$//' ./scripts/webos/easy_build.sh | bash -s -- ${AURORA_BUILD_OPTIONS}
+
+# CMake cache variables aren't overwritten by a later -D once already configured,
+# so a persisted CMAKE_BINARY_DIR (see caching above) would silently keep
+# whichever WEBOS_APPINFO_ID/TITLE was used on the *first* build forever. Detect
+# when the requested value differs from what's cached and clear just
+# CMakeCache.txt (not the whole build dir) to force a reconfigure — compiled
+# object files are untouched, so this doesn't cost a full recompile.
+CACHE_FILE="${CMAKE_BINARY_DIR}/CMakeCache.txt"
+cache_value_differs() {
+    local var_name="$1" wanted="$2" cached
+    [ -f "${CACHE_FILE}" ] || return 1
+    cached=$(grep -m1 "^${var_name}:" "${CACHE_FILE}" | cut -d= -f2-)
+    [ "${cached}" != "${wanted}" ]
+}
+
+EXTRA_CMAKE_ARGS=()
+CACHE_STALE=0
+if [ -n "${WEBOS_APPINFO_ID:-}" ]; then
+    EXTRA_CMAKE_ARGS+=("-DWEBOS_APPINFO_ID=${WEBOS_APPINFO_ID}")
+    cache_value_differs "WEBOS_APPINFO_ID" "${WEBOS_APPINFO_ID}" && CACHE_STALE=1
+fi
+if [ -n "${WEBOS_APPINFO_TITLE:-}" ]; then
+    EXTRA_CMAKE_ARGS+=("-DWEBOS_APPINFO_TITLE=${WEBOS_APPINFO_TITLE}")
+    cache_value_differs "WEBOS_APPINFO_TITLE" "${WEBOS_APPINFO_TITLE}" && CACHE_STALE=1
+fi
+if [ "${CACHE_STALE}" = "1" ]; then
+    echo "App id/title override changed since the last cached build — clearing CMakeCache.txt to force a reconfigure."
+    rm -f "${CACHE_FILE}"
+fi
+
+# Ours (the build kind) and upstream's (an app id or title override) together.
+sed 's/\r$//' ./scripts/webos/easy_build.sh | bash -s -- ${AURORA_BUILD_OPTIONS} "${EXTRA_CMAKE_ARGS[@]}"
 
 mkdir -p dist
 find "${CMAKE_BINARY_DIR}" -maxdepth 3 -name '*.ipk' -exec cp -f {} dist/ \;

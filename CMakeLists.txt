@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.19)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
-set(MOONLIGHT_VERSION "1.3.0")
+set(MOONLIGHT_VERSION "1.4.0")
 
 project(moonlight VERSION ${MOONLIGHT_VERSION} LANGUAGES C CXX)
 
@@ -100,7 +100,8 @@ if (TARGET_WEBOS)
     set(CMAKE_THREAD_LIBS_INIT "-lpthread" CACHE INTERNAL "webOS pthread")
     set(OS_LINUX TRUE)
 
-    set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn")
+    set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn" CACHE STRING "webOS app id (override for a side-by-side test build, e.g. com.aurora.gamestream.dev)")
+    set(WEBOS_APPINFO_TITLE "Aurora RHQN" CACHE STRING "webOS app title/label shown on the Home screen")
     set(CMAKE_INSTALL_RPATH "$ORIGIN/lib/backports:$ORIGIN/../lib/backports:$ORIGIN")
 elseif (TARGET_STEAMLINK)
     set(OS_LINUX TRUE)
@@ -147,8 +148,7 @@ set(BUILD_SHARED_CORE_LIBS OFF)
 
 if (TARGET_WEBOS)
     set(CMAKE_INSTALL_LIBDIR lib/backports)
-    set(SDL2_BACKPORT_RELEASE "release-2.30.12-webos.6")
-    include(ExternalSDL2BackportForWebOS)
+    include(ExternalSDL3ForWebOS)
     unset(CMAKE_INSTALL_LIBDIR)
 else ()
     pkg_check_modules(SDL2 REQUIRED sdl2>=2.0.4)
@@ -268,6 +268,10 @@ endif ()
 
 target_include_directories(moonlight-lib SYSTEM PUBLIC ${SDL2_INCLUDE_DIRS} ${SDL2_IMAGE_INCLUDE_DIRS}
         ${FREETYPE_INCLUDE_DIRS} ${INIH_INCLUDE_DIRS})
+if (TARGET_WEBOS)
+    target_compile_options(moonlight-lib PRIVATE
+            -include "${CMAKE_SOURCE_DIR}/src/app/platform/webos/sdl_webos_scancode.h")
+endif ()
 target_link_libraries(moonlight-lib PUBLIC
         m ${CMAKE_DL_LIBS} Threads::Threads ${SDL2_LIBRARIES} ${SDL2_IMAGE_LIBRARIES}
         moonlight-common-c gamestream lvgl ${INIH_LIBRARIES} ${CURL_LIBRARIES}

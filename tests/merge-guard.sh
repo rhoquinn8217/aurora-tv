@@ -95,10 +95,14 @@ need "USB Bridge pane compiled" \
 # --- the fork's own identity ---------------------------------------------
 # ⛔ A merge taking upstream's id would install over GuiDev1994's Aurora and
 # read its settings and hosts (code review, 2026-10-23).
+# ⓘ Since upstream v1.3.1 both are overridable cache defaults in CMakeLists.txt,
+# and appinfo.json takes the title from the build (merge of upstream v1.3.4-beta.1).
 need "the fork's own app id" \
-     CMakeLists.txt 'set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn")'
+     CMakeLists.txt 'set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn" CACHE STRING'
 need "... and its own title in the TV's launcher" \
-     deploy/webos/appinfo.json '"title": "Aurora RHQN"'
+     CMakeLists.txt 'set(WEBOS_APPINFO_TITLE "Aurora RHQN" CACHE STRING'
+need "... which the launcher's appinfo.json takes from the build" \
+     deploy/webos/appinfo.json '"title": "@WEBOS_APPINFO_TITLE@"'
 
 # --- the fork's build files ----------------------------------------------
 # ⛔ EVERYTHING OF OURS HANGS OFF ONE LINE IN A FILE OF UPSTREAM'S. If a merge
@@ -268,15 +272,15 @@ in_order "the remote's pointer takes its events before the stream's own input" \
 # has the whole story.
 in_order "the keyboard grab leaves a bridged keyboard alone, before it grabs" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (bridge_keyboard_node_is_bridged(path)) {" "if (ioctl(fd, EVIOCGRAB, 1) < 0) {"
+     "if (bridge_keyboard_node_is_bridged(path)) {" "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {"
 # ⛔ Nor webOS's own virtual devices (CHECK INPUT, IoT keypad and the like),
 # which upstream's name list does not catch: input/bridge_keyboard.c says why.
 in_order "the keyboard grab leaves webOS's own devices alone, before it grabs" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (bridge_keyboard_node_is_webos_own(fd, path)) {" "if (ioctl(fd, EVIOCGRAB, 1) < 0) {"
+     "if (bridge_keyboard_node_is_webos_own(fd, path)) {" "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {"
 in_order "the keyboard grab records what it took" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (ioctl(fd, EVIOCGRAB, 1) < 0) {" "bridge_keyboard_took(path, held);"
+     "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {" "bridge_keyboard_took(path, held);"
 # ⓘ Aurora's shortcuts and the overlay's turn with the keyboard live in that
 # call: upstream's grab sends the keys straight to the host, around the place
 # they used to be found.
@@ -363,17 +367,17 @@ need "SDL's walk of its event queue goes through ours" \
 absent "app.c does NOT start SDL's walk itself (a change of the mouse's mode during it tangles the queue)" \
      src/app/app.c "SDL_FilterEvents("
 in_order "a change of the mouse's mode asked during SDL's walk waits until it is over" \
-     src/app/input/app_input.c "void app_set_mouse_grab(" \
+     src/app/input/app_input.c "static void apply_mouse_grab(" \
      "bridge_app_mouse_grab_later(input, grab)" "SDL_SetRelativeMouseMode("
 in_order "... and runs as the walk ends" \
      src/app/bridge_app.c "void bridge_app_filter_events(" \
-     "SDL_FilterEvents(popup_first, userdata);" "app_set_mouse_grab("
+     "SDL_FilterEvents(popup_first, userdata);" "app_input_apply_held_mouse_grab("
 # ⓘ Any other caller would flush from inside the walk with nothing to stop it.
 other_mode_callers=$(grep -rl "SDL_SetRelativeMouseMode(" src/app --include='*.c' 2>/dev/null | grep -v '^src/app/input/app_input\.c$')
 if [ -z "$other_mode_callers" ] && [ -f src/app/input/app_input.c ]; then
     pass=$((pass + 1))
 else
-    echo "⛔ LOST: only app_set_mouse_grab changes the mouse's mode"
+    echo "⛔ LOST: only apply_mouse_grab changes the mouse's mode"
     echo "   also called from: $other_mode_callers"
     fail=$((fail + 1))
 fi
@@ -396,8 +400,9 @@ need "the bitrate service sees a stop within 50 ms" \
      src/app/stream/adaptive_bitrate.c "This fork: in steps, so a stop is seen in 50 ms"
 need "a Cancel ends with its session on the desktop path too" \
      src/app/stream/session_worker_embedded.c "connect_cancel_done(session, NULL);"
-need "the hardware mouse's stop is said until its worker has gone" \
-     src/app/stream/input/session_evmouse.c "while (!SDL_AtomicGet(&mouse->exited))"
+# ⓘ The hardware mouse's stop latch (2026-10-23) went with upstream's rewrite of that
+# reader in v1.3.5: nothing there waits for a mouse to open, and a stop does not
+# wait for the reader's thread, so there is no stop left to lose.
 need "the host's lightbar waits while a bridge signal draws" \
      src/app/input/input_gamepad.c "ctm_bridge_gesture_light_busy(state->controller)"
 need_count "upstream's wired feedback stays off a pad the bridge is using, at all four entry points" \
@@ -456,16 +461,51 @@ need "the control port answers ui" \
      src/app/control_server.c 'strcasecmp(verb, "ui")'
 need "the panel says whether it is open" \
      src/app/ui/streaming/ctm_panel.c "bool ctm_panel_shown(void)"
-# ⓘ The overlay's USB Bridge and DS5-USBIP buttons are made by
-# src/app/ui/streaming/bridge_overlay.c, called from upstream's view. Right
-# after Virtual Mouse and before the spacer is what puts them third and fourth
-# in the row and in the focus order.
-in_order "the overlay's bridge buttons come after Virtual Mouse" \
+# ⓘ The in-game menu's cards of this fork's (Desktop Mode, USB Bridge, DS5-USBIP and
+# Bluetooth) are made by src/app/ui/streaming/bridge_overlay.c, called from
+# upstream's view: ONE line, after upstream's own four cards and before its Settings
+# row (since upstream v1.4.0, whose panel on the right replaced the row of buttons).
+# After the four: ours hides upstream's Keyboard and Mouse and takes its Shortcuts
+# and Stats into the same height and focus order, so all four must exist by then.
+# Before Settings: the focus order ends Settings, Disconnect, Quit game.
+in_order "the menu's cards of ours are made after upstream's four" \
      src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
-     'lv_label_set_text(vmouse_label, locstr("Virtual Mouse"));' "bridge_overlay_buttons_create(controller, actions);"
-in_order "the overlay's bridge buttons come before the spacer" \
+     "controller->stats_btn = dock_card(" "bridge_overlay_cards_create(controller, cards);"
+in_order "... and before upstream's Settings row" \
      src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
-     "bridge_overlay_buttons_create(controller, actions);" "lv_obj_t *actions_spacing = lv_obj_create(actions);"
+     "bridge_overlay_cards_create(controller, cards);" "lv_obj_t *settings_btn = dock_row_btn("
+# ⭐ Desktop Mode stands in place of upstream's Keyboard and Mouse cards (2026-11-11,
+# of the two buttons they were), and hidden, the two do nothing (rhoquinn8217,
+# 2026-12-13: "do nothing while hidden").
+need "upstream's Keyboard card is hidden, and does nothing while it is" \
+     src/app/ui/streaming/bridge_overlay.c "card_retire(controller->kbd_btn);"
+need "... and its Mouse card" \
+     src/app/ui/streaming/bridge_overlay.c "card_retire(controller->vmouse_btn);"
+# ⓘ Which rests on two lines of upstream's: it opens its keyboard and its mouse by
+# CLICKING their cards, and that click is what ours stops. Were either opened another
+# way, its button would work again with the card hidden. And upstream takes the
+# menu's keys on the overlay, where ours takes the arrows first, to move over the
+# cards that are shown.
+need "upstream's menu opens its keyboard by a click on its card" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->kbd_btn, LV_EVENT_CLICKED, NULL);"
+need "... and its mouse the same way" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->vmouse_btn, LV_EVENT_CLICKED, NULL);"
+need "... and takes the menu's keys on the overlay" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_event_cb(controller->overlay, overlay_key_cb, LV_EVENT_KEY, controller);"
+# ⓘ The four are in the look of upstream's cards, copied into bridge_overlay.c because
+# upstream's card functions are its view's own. Each line below is upstream's, as
+# ours copies it. One LOST means upstream restyled its cards: change ours to match
+# (the constants at the top of bridge_overlay.c), then the line here.
+need "upstream's card is half a row wide, as ours are" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_size(card, LV_PCT(48), LV_DPX(84));"
+need "... with these corners" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(card, LV_DPX(12), 0);"
+need "... this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(card, lv_color_hex(0x1C2028), 0);"
+need "... this colour under the focus" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(card, lv_color_hex(0x2A303B), LV_STATE_FOCUS_KEY);"
+need "... and this ring around the focus" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(btn, lv_color_hex(0x3B82F6), 0);"
 
 # --- the pop-up a bridge raises, in upstream's streaming screen ----------------
 # ⓘ Each is one line in streaming.controller.c, and losing any of them
@@ -640,6 +680,13 @@ need "the overlay's focus moves the way the wheel turns" \
 # upstream's function back compiles, and the C1 hides it again.
 need "the TV's cursor stays beside the host's in an absolute-mouse stream" \
      src/app/input/app_input.c "if (grab && app_configuration->absmouse && !app_configuration->hardware_mouse) {"
+# ⓘ Upstream v1.4.0 put a webOS 6 rule at the top of that function: absolute
+# input, with the cursor hidden for as long as the stream holds the mouse. Taking
+# it compiles, and a C1's stream loses the TV's cursor and the relative mouse
+# its off switch gives (rhoquinn8217, 2026-12-13; ctmbridge/NOTES.md, "The TV's
+# cursor on webOS 6").
+absent_in_function "upstream's webOS 6 rule does not hide the TV's cursor" \
+     src/app/input/app_input.c "static void apply_mouse_grab(" "version.major == 6"
 
 # --- the TV cursor's shortcuts and align bar (rhoquinn8217, 2026-10-11) -----
 # ⓘ Lines of ours in upstream's files. Taking upstream's back compiles, and:
@@ -703,24 +750,15 @@ in_order "... and so does closing it under a window it opened (2026-10-22)" \
      src/app/ui/launcher/server.popup.c "static void server_popup_deleted" \
      "|| input->app_group == popup->group) {" "launcher_restore_nav_focus(popup->launcher);"
 
-# --- the running badge and the server cards (rhoquinn8217, 2026-10-20) ---
-# ⓘ Lines of ours in upstream's launcher. Taking upstream's back compiles, and:
-# appitem.view.c's, the running app's badge is the large purple circle in the
-# middle of the tile again; apps.controller.c's and server.popup.c's, "Select
-# server" shows plain icons again, not each computer's Desktop picture
-# (src/app/ui/launcher/server_cards.c).
+# --- the running badge (rhoquinn8217, 2026-10-20) ---
+# ⓘ A line of ours in upstream's launcher. Taking upstream's back compiles, and
+# the running app's badge is the large purple circle in the middle of the tile
+# again. (The server cards that stood here, each computer's Desktop picture in
+# "Select server", were dropped at the upstream merge for upstream's own cards,
+# at rhoquinn8217's word, 2026-10-26: "I like gui's so lets use his".)
 in_order "the running badge is a ringed circle in the tile's top-left corner" \
      src/app/ui/launcher/appitem.view.c "lv_obj_t *appitem_view" \
      "lv_obj_center(play_indicator);" "stream_actions_badge_style(play_indicator, controller->col_width);"
-in_order "each host's Desktop app is noted as its list loads" \
-     src/app/ui/launcher/apps.controller.c "static void appload_loaded" \
-     "stream_actions_take(&fragment->uuid, apps);" "server_cards_learn(&fragment->uuid, apps);"
-in_order "a server tile shows its computer's Desktop picture" \
-     src/app/ui/launcher/server.popup.c "static void server_tile_bind" \
-     "lv_label_set_text_static(holder->icon, server_entry_icon(entry));" "server_cards_bind(item, popup->launcher->global, &entry->id,"
-in_order "the pictures are let go when the server window closes" \
-     src/app/ui/launcher/server.popup.c "static void server_popup_deleted" \
-     "server_cards_closed();" "SDL_free(popup);"
 
 # --- the touchpad as the TV's mouse (rhoquinn8217, 2026-10-20) ---
 # ⓘ Lines of ours in upstream's root.c. Taking upstream's back compiles, and:
@@ -735,12 +773,10 @@ in_order "the touchpad's pointer goes before the interface's display" \
      "touchpad_pointer_ui_closing();" "app_ui_input_deinit(&ui->input);"
 
 # --- the stats' pin by keys (rhoquinn8217, 2026-10-20) ---
-# ⓘ A line of ours in upstream's overlay key handler. Taking upstream's back
-# compiles, and: only a pointer reaches the pin that keeps the stats on screen
-# (src/app/ui/streaming/bridge_overlay.c).
-in_order "Up from the overlay's row selects the stats' pin" \
-     src/app/ui/streaming/streaming.controller.c "static void overlay_key_cb" \
-     "lv_group_t *group = controller->group;" "if (stats_pin_overlay_key(controller, lv_event_get_key(e))) { return; }"
+# ⓘ No line of ours since upstream v1.3.3: its own overlay_key_cb takes Up from
+# the row to the pin and Down back (f1f93da6, a port of moonlight-tv#616), with
+# a compact button beside it. Ours (bridge_overlay.c's stats_pin_overlay_key)
+# was taken out at that merge, the two being unable to share the pin.
 
 # --- clicking outside a window closes it (rhoquinn8217, 2026-10-20) ---
 # ⓘ Lines of ours in three of upstream's windows. Taking upstream's back

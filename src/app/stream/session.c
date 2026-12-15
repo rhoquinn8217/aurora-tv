@@ -12,11 +12,14 @@
 
 #include "logging.h"
 #include "ss4s.h"
+#include "util/i18n.h"
 #include "input/input_gamepad.h"
 #include "app_session.h"
 #include "session_worker.h"
+#include "stream/host_failure.h"
 #include "stream/input/session_virt_mouse.h"
 #include "bridge_session.h"
+#include "util/nullable.h"
 
 #if TARGET_WEBOS
 #include "platform/webos/game_mode.h"
@@ -35,7 +38,8 @@ static void session_config_init(app_t *app, session_config_t *config, const SERV
 
 static void populate_hdr_info_vui(SS4S_VideoHDRInfo *info, const STREAM_CONFIGURATION *config);
 
-session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_DATA *server, const APP_LIST *gs_app) {
+session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_DATA *server, const APP_LIST *gs_app,
+                          bool force_relaunch) {
     session_t *session = malloc(sizeof(session_t));
     SDL_memset(session, 0, sizeof(session_t));
     session_config_init(app, &session->config, server, config);
@@ -64,6 +68,7 @@ session_t *session_create(app_t *app, const CONFIGURATION *config, const SERVER_
     }
     session->app_id = gs_app->id;
     session->app_name = strdup(gs_app->name);
+    session->force_relaunch = force_relaunch;
     session->mutex = SDL_CreateMutex();
     session->cond = SDL_CreateCond();
 #if FEATURE_EMBEDDED_SHELL
@@ -130,16 +135,16 @@ void session_interrupt(session_t *session, bool quitapp, streaming_interrupt_rea
     if (reason >= STREAMING_INTERRUPT_ERROR) {
         switch (reason) {
             case STREAMING_INTERRUPT_WATCHDOG:
-                streaming_error(session, reason, "Video pipeline stalled");
+                streaming_error(session, reason, translatable("Video pipeline stalled"));
                 break;
             case STREAMING_INTERRUPT_NETWORK:
-                streaming_error(session, reason, "Network error happened");
+                streaming_error(session, reason, translatable("Network error happened"));
                 break;
             case STREAMING_INTERRUPT_DECODER:
-                streaming_error(session, reason, "Decoder reported error");
+                streaming_error(session, reason, translatable("Decoder reported error"));
                 break;
             default:
-                streaming_error(session, reason, "Error occurred while in streaming");
+                streaming_error(session, reason, translatable("Error occurred while in streaming"));
                 break;
         }
     }
@@ -187,6 +192,10 @@ void session_screen_keyboard_closed(session_t *session) {
     session_input_screen_keyboard_closed(&session->input);
 }
 
+void session_set_mouse_grab(session_t *session, bool grab) {
+    session_input_set_mouse_grab(&session->input, grab);
+}
+
 void streaming_display_size(session_t *session, short width, short height) {
     session->display_width = width;
     session->display_height = height;
@@ -203,6 +212,7 @@ void streaming_enter_fullscreen(session_t *session) {
 
 void streaming_enter_overlay(session_t *session, int x, int y, int w, int h) {
     app_set_mouse_grab(&session->app->input, false);
+    session_set_mouse_grab(session, false);
     SS4S_VideoRect dst = {x, y, w, h};
     if ((session->video_cap.transform & SS4S_VIDEO_CAP_TRANSFORM_UI_COMPOSITING) == 0) {
         SS4S_PlayerVideoSetDisplayArea(session->player, NULL, &dst);
@@ -259,8 +269,24 @@ void streaming_error(session_t *session, int code, const char *fmt, ...) {
     streaming_errno = code;
     va_list arglist;
     va_start(arglist, fmt);
-    vsnprintf(streaming_errmsg, sizeof(streaming_errmsg) / sizeof(char), fmt, arglist);
+    // Callers mark fmt with translatable(). "" clears the message, and gettext("") would return the .po header.
+    vsnprintf(streaming_errmsg, sizeof(streaming_errmsg) / sizeof(char), fmt[0] ? locstr(fmt) : fmt, arglist);
     va_end(arglist);
+    SDL_UnlockMutex(session->mutex);
+}
+
+void streaming_error_add_host_reason(session_t *session, const char *reason) {
+    if (str_null_or_empty(reason)) {
+        return;
+    }
+    commons_log_info("Session", "Host's reason: %s", reason);
+    char line[640];
+    snprintf(line, sizeof(line), locstr("Reason from the PC: %s"), reason);
+    SDL_LockMutex(session->mutex);
+    if (streaming_errno == GS_OK) {
+        streaming_errno = STREAMING_ERROR_HOST_ENDED;
+    }
+    host_failure_append(streaming_errmsg, sizeof(streaming_errmsg), line);
     SDL_UnlockMutex(session->mutex);
 }
 
@@ -299,6 +325,11 @@ void session_config_init(app_t *app, session_config_t *config, const SERVER_DATA
     config->touchpad_multitouch = app_config->touchpad_multitouch;
     config->touchpad_natural_scroll = app_config->touchpad_natural_scroll;
     config->hardware_mouse = app_config->hardware_mouse;
+#if TARGET_WEBOS
+    if (app->os_info.version.major == 6) {
+        config->hardware_mouse = false;
+    }
+#endif
     config->local_audio = app_config->localaudio;
     config->view_only = app_config->viewonly;
     config->sops = app_config->sops;
@@ -326,6 +357,7 @@ void session_config_init(app_t *app, session_config_t *config, const SERVER_DATA
         config->stream.bitrate = (int) video_cap.maxBitrate;
     }
 #endif
+    config->hdr = app_config->hdr && video_cap.hdr;
     if (video_cap.codecs & SS4S_VIDEO_H264) {
         config->stream.supportedVideoFormats |= VIDEO_FORMAT_H264;
     }

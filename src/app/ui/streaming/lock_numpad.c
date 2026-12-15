@@ -11,6 +11,7 @@
 #include "ui/common/bt_panel.h"
 #include "ui/common/pad_marks.h"
 #include "ui/root.h"
+#include "ui/streaming/bridge_overlay.h"
 #include "ui/streaming/ctm_panel.h"
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/streaming.controller.h"
@@ -63,6 +64,11 @@
  * the Options row (2026-11-10). */
 #define NUMPAD_AFTER_GAP LV_DPX(10)
 #define NUMPAD_AFTER_Y (NUMPAD_MARGIN_Y + LV_DPX(327))
+/* ⭐ CLEAR OF UPSTREAM'S STATS PANEL (2026-12-13). Until upstream v1.4.0 the stats sat at
+ * the top right. Since then they are at the top left, where the list is, in the menu
+ * and pinned over the stream alike: the list goes beside the panel, this far from it,
+ * or under it when it is the bar across the top (list_place). */
+#define NUMPAD_STATS_GAP LV_DPX(12)
 
 /* ⭐ CLOSE, AT THE RIGHT OF THE LIST'S HEADING (rhoquinn8217, 2026-11-10, at build
  * 668: "Lets put a clickable (x) are the right of the legend. Clear so space after the
@@ -104,6 +110,9 @@ static lv_obj_t *s_question;
 static pad_family_t s_question_family;
 static lv_coord_t s_after_y = -1;   /* the list's foot plus the gap; -1 until a list is up */
 static lv_coord_t s_after_at = -1;  /* where the line is now */
+static lv_coord_t s_after_x = -1;   /* and how far across */
+static lv_coord_t s_list_x = -1;    /* where the list is, or last was; -1 until a list is up */
+static lv_coord_t s_list_y = -1;
 static lv_obj_t *s_up;
 static bool s_up_open;
 static pad_family_t s_shown_family;
@@ -654,15 +663,35 @@ static bool after_sign_in(void) {
 #endif
 }
 
+/* Where the list goes: the corner, or clear of upstream's stats panel while that is
+ * shown (NUMPAD_STATS_GAP). */
+static void list_place(lv_coord_t *x, lv_coord_t *y) {
+    *x = NUMPAD_MARGIN_X;
+    *y = NUMPAD_MARGIN_Y;
+    lv_area_t stats;
+    if (!bridge_overlay_stats_area(&stats)) {
+        return;
+    }
+    if (lv_area_get_width(&stats) > lv_disp_get_hor_res(NULL) / 2) {
+        *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+    } else {
+        *x = LV_MAX(*x, (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP));
+    }
+}
+
 static void after_show(bool show) {
+    /* ⓘ Under the list, so as far across as the list is. */
+    const lv_coord_t x = s_list_x >= 0 ? s_list_x : NUMPAD_MARGIN_X;
     const lv_coord_t y = s_after_y >= 0 ? s_after_y : NUMPAD_AFTER_Y;
     if (show && s_after == NULL) {
+        s_after_x = x;
         s_after_at = y;
-        s_after = dark_panel_create(NUMPAD_MARGIN_X, y);
+        s_after = dark_panel_create(x, y);
         words_create(s_after, locstr("Devices will be auto bridged after sign in."), lv_theme_get_font_small(s_after));
-    } else if (show && s_after_at != y) {
+    } else if (show && (s_after_at != y || s_after_x != x)) {
+        s_after_x = x;
         s_after_at = y;
-        lv_obj_align(s_after, LV_ALIGN_TOP_LEFT, NUMPAD_MARGIN_X, y);
+        lv_obj_align(s_after, LV_ALIGN_TOP_LEFT, x, y);
     } else if (!show && s_after != NULL) {
         lv_obj_del(s_after);
         s_after = NULL;
@@ -698,6 +727,7 @@ void lock_numpad_tick(void) {
     }
     const bool open = lock_keys_numpad_open();
     const pad_family_t family = pad_family_current();
+    bool measure = false;
     if (s_up == NULL || s_up_open != open || s_shown_family != family || s_shown_mode != mode ||
         s_shown_stick != s_stick) {
         take_down();
@@ -707,15 +737,33 @@ void lock_numpad_tick(void) {
         s_shown_mode = mode;
         s_shown_stick = s_stick;
         if (!open) {
+            /* ⓘ A list is made at the corner (list_create). */
+            s_list_x = NUMPAD_MARGIN_X;
+            s_list_y = NUMPAD_MARGIN_Y;
+            measure = true;
+        }
+        if (s_question != NULL) {
+            /* Still over the rest. */
+            lv_obj_move_foreground(s_question);
+        }
+    }
+    if (!open) {
+        /* Asked every pass: the stats panel comes and goes with the menu and its pin,
+         * and changes between its two shapes. */
+        lv_coord_t x, y;
+        list_place(&x, &y);
+        if (x != s_list_x || y != s_list_y) {
+            s_list_x = x;
+            s_list_y = y;
+            lv_obj_align(s_up, LV_ALIGN_TOP_LEFT, x, y);
+            measure = true;
+        }
+        if (measure) {
             /* Its rows are laid out now, so its foot is known. */
             lv_obj_update_layout(s_up);
             lv_area_t area;
             lv_obj_get_coords(s_up, &area);
             s_after_y = (lv_coord_t) (area.y2 + 1 + NUMPAD_AFTER_GAP);
-        }
-        if (s_question != NULL) {
-            /* Still over the rest. */
-            lv_obj_move_foreground(s_question);
         }
     }
     question_show(lock_keys_asking());

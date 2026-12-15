@@ -25,6 +25,11 @@
 #include "lunasynccall.h"   /* the TV's Pointer Size */
 #include "loop_watch.h"
 
+/* Since upstream v1.3.1 (SDL3 behind sdl2-compat) SDL.h no longer declares the webOS calls:
+ * upstream's shim, platform/webos/sdl_webos_sdl3.c, supplies them, and each caller declares
+ * the ones it uses, as help.dialog.c and settings.controller.c do. */
+extern bool SDL_webOSGetPanelResolution(int *width, int *height);
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif

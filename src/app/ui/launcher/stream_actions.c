@@ -1785,7 +1785,11 @@ static int terminate_worker(void *data) {
         config.audioConfiguration = AUDIO_CONFIGURATION_STEREO;
         config.supportedVideoFormats = VIDEO_FORMAT_H264;
         SERVER_DATA server = task->server;
-        task->ret = gs_start_app(client, &server, &config, task->action.id, server.isGfe, false, false, 0, NULL);
+        /* hdr false: this asks for 720p H.264, SDR (the hdr flag came with upstream v1.3.3).
+         * force_relaunch false: that is for a 10-bit stream taken up again, and this takes
+         * none up (the flag came with upstream v1.4.0). */
+        task->ret = gs_start_app(client, &server, &config, task->action.id, server.isGfe, false, false, 0, NULL, false,
+                                 false);
         const char *message = NULL;
         gs_get_error(&message);
         snprintf(task->message, sizeof(task->message), "%s", task->ret == GS_OK ? "" : (message ? message : ""));

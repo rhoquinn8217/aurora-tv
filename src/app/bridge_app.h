@@ -33,9 +33,14 @@ void bridge_app_stopping(void);
 void bridge_app_filter_events(SDL_EventFilter filter, void *userdata);
 
 /* ⓘ The one call here that is not from app.c: first thing in
- * app_set_mouse_grab() (input/app_input.c). True means the request came inside
- * that walk and is kept for its end; false, that the caller goes on. */
+ * apply_mouse_grab() (input/app_input.c), which both a stream's grab and a
+ * change of the window's focus reach. True means the request came inside that
+ * walk and is kept for its end; false, that the caller goes on. */
 bool bridge_app_mouse_grab_later(app_input_t *input, bool grab);
+
+/* In input/app_input.c: the mode kept by the call above, applied as the walk
+ * ends (bridge_app_filter_events). */
+void app_input_apply_held_mouse_grab(app_input_t *input, bool grab);
 
 /* In app_process_events(), after SDL's events are filtered: the bridge's
  * gesture and the TV's keyboard grab take their turn. */
