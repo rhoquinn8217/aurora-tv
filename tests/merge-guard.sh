@@ -699,6 +699,27 @@ need "the theme's violet" \
 need "a focused button's ring is the theme's violet" \
      src/app/lvgl/theme/lv_theme_moonlight.c "lv_obj_set_style_outline_color(obj, ml_color_hex(ML_COLOR_PRIMARY), LV_STATE_FOCUS_KEY);"
 
+# --- The settings file keeps its name (rhoquinn8217, 2026-12-15) ---
+# Since its v1.3.2 upstream names the settings file aurora.ini, and a build's first
+# start moves moonlight.ini to it: a build from before the merge, put on a TV after a
+# merged one, then finds no settings and starts on defaults. Here the two names change
+# places, TWO lines of ours side by side in upstream's header. They arrive with no
+# conflict. Taking upstream's back compiles, and every TV's settings move to aurora.ini
+# at its next start.
+need "the settings file keeps its name" \
+     src/app/app_settings.h '^#define CONF_NAME_SETTINGS "moonlight.ini"'
+need "... and upstream's name is the one taken in, once" \
+     src/app/app_settings.h '^#define CONF_NAME_LEGACY_SETTINGS "aurora.ini"'
+# ⓘ Which rests on three lines of upstream's: the file is read from the first name, and
+# its move goes from the second name to that path. Were any written with a name itself,
+# changing the two round would no longer turn the move round.
+need "upstream reads the settings from the first name" \
+     src/app/app_settings.c "config->ini_path = path_join(conf_dir, CONF_NAME_SETTINGS);"
+need "... and its move takes the file of the second name" \
+     src/app/app_settings.c "path_join(config->conf_dir, CONF_NAME_LEGACY_SETTINGS);"
+need "... to the path the settings are read from" \
+     src/app/app_settings.c "if (rename(legacy_path, config->ini_path) == 0) {"
+
 # --- the touchpad follows Virtual Mouse (rhoquinn8217, 2026-10-20) ---
 # While Virtual Mouse lends the touchpad, two fingers pressed are the bridge
 # gesture, not upstream's right click (input/bridge_override.h). Losing either

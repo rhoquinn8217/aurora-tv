@@ -180,9 +180,9 @@ typedef struct audio_config_entry_t {
 extern const audio_config_entry_t audio_configs[];
 extern const size_t audio_config_len;
 
-#define CONF_NAME_SETTINGS "aurora.ini"
+#define CONF_NAME_SETTINGS "moonlight.ini"   /* This fork: the settings file keeps the name it has on every TV. Why: ctmbridge/NOTES.md, "The settings file's name". */
 /** Settings file name before the Aurora rename; settings_read() moves it to CONF_NAME_SETTINGS once. */
-#define CONF_NAME_LEGACY_SETTINGS "moonlight.ini"
+#define CONF_NAME_LEGACY_SETTINGS "aurora.ini"   /* This fork: upstream's name, taken in once where a build wrote one. Why: ctmbridge/NOTES.md, "The settings file's name". */
 #define CONF_NAME_HOSTS "hosts.ini"
 
 #define RES_MERGE(w, h) (((w) & 0xFFFF) << 16 | ((h) & 0xFFFF))

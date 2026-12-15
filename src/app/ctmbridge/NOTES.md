@@ -475,3 +475,34 @@ window's buttons (new looks of v1.4.0), and the cards of the menu over a
 stream (their own colours, never the theme's).
 
 **Merge guard:** "a focused button's ring is the theme's violet".
+
+## The settings file's name
+
+**Where:** `src/app/app_settings.h`, the two names of the settings file,
+`CONF_NAME_SETTINGS` and `CONF_NAME_LEGACY_SETTINGS`.
+
+Since its v1.3.2 upstream keeps the settings in `aurora.ini`, where they were in
+`moonlight.ini`, and the first start of a build with the new name moves the old
+file to it. A move, not a copy: a build that reads `moonlight.ini` then finds
+none, and starts with every setting at its default.
+
+On this fork that is every build from before the merge of v1.4.0: the one a TV
+has today, a branch cut before the merge, a build put back after one that went
+wrong. The file holds more here than upstream's does, the marks of the devices
+Auto Bridge takes among it, and this fork's tools and written procedures read
+and write `moonlight.ini` by name. It happened on the test lab's monitor during
+the merge (2026-12-14): a merged build moved the file, and the builds of the
+trunk installed after it ran on defaults.
+
+Asked at the merge which name the file should have, rhoquinn8217 chose to keep
+`moonlight.ini` (2026-12-15). So the two names change places. The file is
+`moonlight.ini`, as on every TV; `aurora.ini` is the name looked for once, and
+only where there is no `moonlight.ini`, which takes in the file of a TV that a
+build with upstream's name has run on (the lab's monitor is the only one
+known). Upstream's move is left as it is written, and its two tests of the
+move hold unchanged, since they name neither file.
+
+Upstream's comments and its `AGENTS.md` go on saying `aurora.ini`. They are
+left as they are: on this fork, read them as `moonlight.ini`.
+
+**Merge guard:** "the settings file keeps its name".
