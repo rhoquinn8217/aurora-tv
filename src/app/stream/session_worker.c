@@ -20,6 +20,7 @@
 #include "util/nullable.h"
 #include "app_settings.h"
 #include "connect_cancel.h"
+#include "hdr_relaunch.h"
 
 #if TARGET_WEBOS
 #include "platform/webos/game_mode.h"
@@ -131,6 +132,7 @@ int session_worker(session_t *session) {
     }
     commons_log_info("Session", "Launch gamepad mask=0x%x (local count=%d, gfe=%d)", gamepad_mask,
                      app_input_get_gamepads_count(&app->input), server->isGfe ? 1 : 0);
+    session->force_relaunch = hdr_relaunch_wanted(server, appId, session->config.stream.supportedVideoFormats, session->config.hdr);   /* This fork: asked with this session's own values (hdr_relaunch.h). */
     int ret = gs_start_app(client, server, &session->config.stream, appId, server->isGfe, session->config.sops,
                            session->config.local_audio, gamepad_mask, surround_params, session->config.hdr,
                            session->force_relaunch);
