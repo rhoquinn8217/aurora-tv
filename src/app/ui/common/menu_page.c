@@ -1,0 +1,143 @@
+/* A page in the look of upstream's stream menu. The why is in the header.
+ *
+ * ⓘ Every number here is one of upstream's, from ui/streaming/streaming.view.c: its
+ * dock and dock_page for the page, dock_focus_style for the ring, dock_pill for the
+ * pills, dock_hint_bar_wrap for the hints. tests/merge-guard.sh holds the lines. */
+
+#include "menu_page.h"
+
+#include "util/font.h"   /* app_fonts_t, which the theme's header names */
+#include "lvgl/font/material_icons_regular_symbols.h"
+#include "lvgl/theme/lv_theme_moonlight.h"
+#include "ui/common/button_hint.h"
+#include "ui/streaming/streaming.controller.h"   /* streaming_dock_width(), the menu's own width */
+#include "util/i18n.h"
+
+/* The back button: the size of the X it took the place of. */
+#define BACK_SIZE LV_DPX(30)
+
+/* A row across the page that is no more than a place for its children. */
+static lv_obj_t *row_create(lv_obj_t *page) {
+    lv_obj_t *row = lv_obj_create(page);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    /* A click on it is the page's, and a focused button's ring may reach past it. */
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    return row;
+}
+
+lv_obj_t *menu_page_create(lv_obj_t *parent) {
+    lv_obj_t *page = lv_obj_create(parent);
+    lv_obj_remove_style_all(page);
+    /* The dock: where it is, how wide, its colour a tenth see-through, its one edge. */
+    lv_obj_set_size(page, streaming_dock_width(), LV_PCT(100));
+    lv_obj_align(page, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(page, MENU_PAGE_BG, 0);
+    lv_obj_set_style_bg_opa(page, LV_OPA_90, 0);
+    lv_obj_set_style_border_side(page, LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_border_width(page, LV_DPX(1), 0);
+    lv_obj_set_style_border_color(page, MENU_PAGE_EDGE, 0);
+    lv_obj_set_style_text_color(page, lv_color_white(), 0);
+    /* Its page: a column, with the menu's own margins and gap. ⓘ One object for the
+     * two of upstream's: LVGL counts a border's width in from every side, so what
+     * the page holds starts where the menu's cards do. */
+    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(page, LV_DPX(18), 0);
+    lv_obj_set_style_pad_top(page, LV_DPX(22), 0);
+    lv_obj_set_style_pad_bottom(page, LV_DPX(14), 0);
+    lv_obj_set_style_pad_gap(page, LV_DPX(8), 0);
+    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    /* A click on the page itself is not a click beside it. */
+    lv_obj_add_flag(page, LV_OBJ_FLAG_CLICKABLE);
+    return page;
+}
+
+void menu_page_ring(lv_obj_t *button) {
+    lv_obj_set_style_border_width(button, MENU_PAGE_RING_WIDTH, 0);
+    lv_obj_set_style_border_color(button, MENU_PAGE_RING, 0);
+    lv_obj_set_style_border_opa(button, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_opa(button, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(button, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_transform_width(button, LV_DPX(2), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_transform_height(button, LV_DPX(2), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_shadow_width(button, 0, 0);
+}
+
+/* A button of the theme's joins the default focus group as it is made, where there is
+ * one. A page's buttons go into the group their page walks, so out of that one first. */
+static lv_obj_t *button_create(lv_obj_t *parent) {
+    lv_obj_t *button = lv_btn_create(parent);
+    if (lv_obj_get_group(button) != NULL) {
+        lv_group_remove_obj(button);
+    }
+    menu_page_ring(button);
+    return button;
+}
+
+lv_obj_t *menu_page_title(lv_obj_t *page, const char *title) {
+    lv_obj_t *row = row_create(page);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(row, LV_DPX(10), 0);
+
+    /* Round, in a card's colours, and the mark in the icon font: the text fonts have
+     * no such mark. */
+    lv_obj_t *back = button_create(row);
+    lv_obj_set_size(back, BACK_SIZE, BACK_SIZE);
+    lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_all(back, 0, 0);
+    lv_obj_set_style_bg_color(back, MENU_PAGE_CARD, 0);
+    lv_obj_set_style_bg_color(back, MENU_PAGE_CARD_FOCUS, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
+    lv_obj_t *mark = lv_label_create(back);
+    lv_obj_set_style_text_font(mark, lv_theme_moonlight_get_iconfont_large(back), 0);
+    lv_obj_set_style_text_color(mark, lv_color_white(), 0);
+    lv_label_set_text_static(mark, MAT_SYMBOL_KEYBOARD_ARROW_LEFT);
+    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(mark);
+
+    lv_obj_t *words = lv_label_create(row);
+    lv_obj_set_flex_grow(words, 1);
+    lv_obj_set_style_text_font(words, lv_theme_get_font_large(row), 0);
+    lv_label_set_long_mode(words, LV_LABEL_LONG_DOT);
+    lv_label_set_text(words, title);
+    return back;
+}
+
+lv_obj_t *menu_page_pill_row(lv_obj_t *page) {
+    lv_obj_t *row = row_create(page);
+    lv_obj_set_style_pad_gap(row, LV_DPX(10), 0);
+    return row;
+}
+
+lv_obj_t *menu_page_pill(lv_obj_t *row, const char *text, lv_color_t colour) {
+    lv_obj_t *pill = button_create(row);
+    lv_obj_set_height(pill, LV_DPX(48));
+    lv_obj_set_flex_grow(pill, 1);
+    lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(pill, LV_DPX(10), 0);
+    lv_obj_set_style_bg_color(pill, colour, 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+    /* White, where a card's ring is blue: on a pill's own colour the blue is lost. */
+    lv_obj_set_style_border_color(pill, lv_color_white(), 0);
+    lv_obj_t *words = lv_label_create(pill);
+    lv_obj_set_style_text_font(words, lv_theme_get_font_small(pill), 0);
+    lv_obj_set_style_text_color(words, lv_color_white(), 0);
+    lv_label_set_text(words, text);
+    lv_obj_clear_flag(words, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(words);
+    return pill;
+}
+
+lv_obj_t *menu_page_hints(lv_obj_t *page) {
+    lv_obj_t *bar = button_hint_bar_create(page);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(bar, LV_DPX(6), 0);
+    lv_obj_set_style_pad_top(bar, LV_DPX(6), 0);
+    button_hint_bar_add(bar, UI_BUTTON_A, locstr("Select"));
+    button_hint_bar_add(bar, UI_BUTTON_B, locstr("Back"));
+    return bar;
+}

@@ -69,6 +69,15 @@
  * and pinned over the stream alike: the list goes beside the panel, this far from it,
  * or under it when it is the bar across the top (list_place). */
 #define NUMPAD_STATS_GAP LV_DPX(12)
+/* ⭐ AND OFF THE MENU, AS FAR AS THE STATS LET IT (2026-12-15). The menu is 38% of the
+ * screen since that day, where upstream has 30 (ctmbridge/NOTES.md, "The menu's width").
+ * On a 16:9 screen the stats panel, the list beside it and the menu are then a little
+ * more than the screen is wide, and the list's last units stood over the menu's edge,
+ * up to its cards. So with the menu open the list gives up its gap first: it moves left
+ * until it ends this far short of the menu, and no nearer the stats than this far
+ * (list_off_menu). On such a screen it still stands a few units over the menu's empty
+ * margin, clear of the cards. ⓘ A wider screen has the room, and there nothing moves. */
+#define NUMPAD_MENU_GAP LV_DPX(3)
 
 /* ⭐ CLOSE, AT THE RIGHT OF THE LIST'S HEADING (rhoquinn8217, 2026-11-10, at build
  * 668: "Lets put a clickable (x) are the right of the legend. Clear so space after the
@@ -673,6 +682,22 @@ static bool after_sign_in(void) {
 #endif
 }
 
+/* The list beside the stats panel, with the menu open: `x` is where it would start, and
+ * `stats_end` the first unit past the panel. The why is at NUMPAD_MENU_GAP. */
+static lv_coord_t list_off_menu(lv_coord_t x, lv_coord_t stats_end) {
+    if (s_up == NULL || !streaming_overlay_shown()) {
+        return x;
+    }
+    /* Its rows are laid out by now or are here, so its width is known. */
+    lv_obj_update_layout(s_up);
+    const lv_coord_t menu = (lv_coord_t) (lv_disp_get_hor_res(NULL) - streaming_dock_width());
+    const lv_coord_t most = (lv_coord_t) (menu - NUMPAD_MENU_GAP - lv_obj_get_width(s_up));
+    if (x <= most) {
+        return x;
+    }
+    return LV_MAX(most, (lv_coord_t) (stats_end + NUMPAD_MENU_GAP));
+}
+
 /* Where the list goes: the corner, or clear of upstream's stats panel while that is
  * shown (NUMPAD_STATS_GAP). */
 static void list_place(lv_coord_t *x, lv_coord_t *y) {
@@ -686,6 +711,7 @@ static void list_place(lv_coord_t *x, lv_coord_t *y) {
         *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
     } else {
         *x = LV_MAX(*x, (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP));
+        *x = list_off_menu(*x, (lv_coord_t) (stats.x2 + 1));
     }
 }
 

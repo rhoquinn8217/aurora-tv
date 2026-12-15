@@ -720,6 +720,81 @@ need "... and its move takes the file of the second name" \
 need "... to the path the settings are read from" \
      src/app/app_settings.c "if (rename(legacy_path, config->ini_path) == 0) {"
 
+# --- The stream menu's width, and this fork's page of it (rhoquinn8217, 2026-12-14) ---
+# "Change the USB Bridge Overlay panel to use or look like gui's side panel. Push out
+# gui's overlay panel to match the USB Bridge overlays panel width." ONE number of ours
+# in upstream's view: its menu is 38% of the screen wide, where upstream has 30. It
+# arrives with no conflict. Taking upstream's back compiles: the menu and the USB
+# Bridge page are 30% wide again, and a device's name on that page is cut short.
+need "the menu is as wide as the USB Bridge panel was" \
+     src/app/ui/streaming/streaming.view.c "lv_coord_t width = hor \* 38 / 100;"
+need "the USB Bridge panel is a page of the menu" \
+     src/app/ui/streaming/ctm_panel.c "lv_obj_t \*page = menu_page_create(panel);"
+need "... with the menu aside while it is up" \
+     src/app/ui/streaming/ctm_panel.c "ctm_menu_aside(true);"
+need "... and back as it closes" \
+     src/app/ui/streaming/ctm_panel.c "ctm_menu_aside(false);"
+need "the page's frame is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/menu_page.c"
+need "Desktop Mode's list keeps off the wider menu" \
+     src/app/ui/streaming/lock_numpad.c "\*x = list_off_menu(\*x, (lv_coord_t) (stats.x2 + 1));"
+# ⓘ Which rests on upstream showing its menu at every opening: ours hides the menu's
+# dock under its page, and puts it back only as the page closes.
+in_order "upstream shows its menu's dock at every opening" \
+     src/app/ui/streaming/streaming.controller.c "bool show_overlay(" \
+     "overlay_showing = true;" "lv_obj_clear_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);"
+# ⓘ The page is in the look of upstream's menu, copied into
+# src/app/ui/common/menu_page.c because upstream's dock, page, ring, pill and hint
+# functions are its view's own. Each line below is upstream's, as ours copies it. One
+# LOST means upstream restyled its menu: change ours to match (menu_page.c, and the
+# colours in menu_page.h), then the line here.
+need "upstream's menu is as wide as its width function says, and as high as the screen" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_size(dock, streaming_dock_width(), LV_PCT(100));"
+need "... at the right edge" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_align(dock, LV_ALIGN_RIGHT_MID, 0, 0);"
+need "... in this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(dock, lv_color_hex(0x0E1116), 0);"
+need "... a tenth see-through" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_opa(dock, LV_OPA_90, 0);"
+need "... with an edge this wide" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_width(dock, LV_DPX(1), 0);"
+need "... in this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(dock, lv_color_hex(0x2A2E37), 0);"
+need "upstream's page starts this far in" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_hor(page, LV_DPX(18), 0);"
+need "... this far down" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_top(page, LV_DPX(22), 0);"
+need "... ends this far up" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_bottom(page, LV_DPX(14), 0);"
+need "... with this much between its rows" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_gap(page, LV_DPX(8), 0);"
+need "upstream's caption is this grey" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_color(caption, lv_color_hex(0x9CA3AF), 0);"
+need "upstream's focus ring is this wide" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_width(btn, LV_DPX(3), 0);"
+need "... and what has it grows by this much across" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_transform_width(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);"
+need "... and down" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_transform_height(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);"
+need "upstream's pill is this high" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_height(btn, LV_DPX(48));"
+need "... round at its ends" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);"
+need "... with a white ring" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(btn, lv_color_white(), 0);"
+need "... this far from the pill beside it" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_gap(session_row, LV_DPX(10), 0);"
+need "... and its Quit game is this red" \
+     src/app/ui/streaming/streaming.view.c "lv_color_hex(0xB3261E));"
+need "a row of upstream's Shortcuts list has these corners, as a device's row has" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(btn, LV_DPX(10), 0);"
+need "upstream's button hints wrap" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW_WRAP);"
+need "... this far apart" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_row(bar, LV_DPX(6), 0);"
+need "... this far under what is above them" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_top(bar, LV_DPX(6), 0);"
+
 # --- the touchpad follows Virtual Mouse (rhoquinn8217, 2026-10-20) ---
 # While Virtual Mouse lends the touchpad, two fingers pressed are the bridge
 # gesture, not upstream's right click (input/bridge_override.h). Losing either

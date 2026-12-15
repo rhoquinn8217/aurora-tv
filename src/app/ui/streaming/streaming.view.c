@@ -428,7 +428,7 @@ static lv_obj_t *stats_header_btn(lv_obj_t *parent, streaming_controller_t *cont
 
 lv_coord_t streaming_dock_width(void) {
     lv_coord_t hor = lv_disp_get_hor_res(lv_disp_get_default());
-    lv_coord_t width = hor * 30 / 100;
+    lv_coord_t width = hor * 38 / 100;   /* This fork: the menu is as wide as the USB Bridge panel was, 38 where upstream has 30. Why: ctmbridge/NOTES.md, "The menu's width". */
     return width < LV_DPX(260) ? LV_DPX(260) : width;
 }
 

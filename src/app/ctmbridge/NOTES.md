@@ -506,3 +506,32 @@ Upstream's comments and its `AGENTS.md` go on saying `aurora.ini`. They are
 left as they are: on this fork, read them as `moonlight.ini`.
 
 **Merge guard:** "the settings file keeps its name".
+
+## The menu's width
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_dock_width()`.
+
+Since v1.4.0 upstream's stream menu is a panel down the right edge of the
+screen, 30% of it wide. This fork's USB Bridge panel was then a box of its own
+floating over that menu, 38% wide: a width measured on a TV for what one of its
+rows has to hold, a device's name beside its two badges (2026-09-08).
+
+rhoquinn8217, 2026-12-14: "Change the USB Bridge Overlay panel to use or look
+like gui's side panel. Push out gui's overlay panel to match the USB Bridge
+overlays panel width." So the panel is a page of the menu, standing where the
+menu does and in its look (`ui/common/menu_page.h`, `ui/streaming/ctm_panel.c`),
+and the menu is as wide as the panel was: ONE number of ours in upstream's
+function, 38 where it has 30. Upstream's floor of 260 units stays. Everything
+of upstream's that asks the function follows, the menu itself and the compact
+stats bar, which stops where the menu starts.
+
+What it costs: less of the game shows beside the menu while it is open. And on
+a 16:9 screen the stats panel, the list of what a controller does in Desktop
+Mode and the menu are together a little wider than the screen, so with the menu
+open that list gives up its gap and moves left (`list_off_menu` in
+`ui/streaming/lock_numpad.c`).
+
+Taking upstream's number back compiles: the menu and the page are 30% wide
+again, and a device's name on the USB Bridge page is cut short with dots.
+
+**Merge guard:** "the menu is as wide as the USB Bridge panel was".
