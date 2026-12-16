@@ -681,6 +681,10 @@ need "... which the keyboard grab passes on untouched" \
      src/app/input/bridge_keyboard.c "if (event->windowID == PAD_HINT_WINDOW_ID) {"
 need_count "the keyboard grab's shortcut and its keys make the caps a keyboard's" \
      src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 2
+# A cap that changes its look draws its whole card again: the Stats card's check stands
+# beside the cap and moves with its width (the lab's picture showed the old one left behind).
+need "a cap that changes its look draws its card again, the check beside it included" \
+     src/app/ui/common/pad_hint.c "lv_obj_invalidate(lv_obj_get_parent(hint->cap));"
 
 # --- The wheel scrolls the list under the pointer (rhoquinn8217, 2026-12-16) ---
 # "scrolling doesn't work on the settings window when it is opened above the stream."

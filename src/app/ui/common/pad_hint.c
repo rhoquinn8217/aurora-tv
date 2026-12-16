@@ -199,6 +199,11 @@ static void hint_show(hint_t *hint, hint_look_t look) {
     } else if (look == LOOK_KEYBOARD) {
         hint_keyboard(hint);
     }
+    /* ⚠️ The whole card is drawn again, not only the cap: a mark of ours drawn with the
+     * card beside the cap (the Stats card's check, ui/streaming/bridge_overlay.c) moves
+     * with the cap's width. With only the cap drawn again, "End" in place of R1 left the
+     * old check behind, cut off where the wider cap began (the lab's picture, 2026-12-16). */
+    lv_obj_invalidate(lv_obj_get_parent(hint->cap));
 }
 
 static void hints_tick(lv_timer_t *timer) {
@@ -312,11 +317,12 @@ void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button) {
         SDL_AddEventWatch(press_watch, NULL);
     }
     if (s_timer == NULL) {
-        /* The first cap on screen: what is in hand is read now, the caps made after it
-         * take the same look, and the timer changes them all together. */
         s_timer = lv_timer_create(hints_tick, HINT_PERIOD_MS, NULL);
-        s_look = look_wanted();
     }
+    /* What is in hand is read as each cap is made, and every cap on screen takes it, so a
+     * menu the keyboard opens shows the keyboard's keys from its first frame rather than
+     * a pad's for up to a quarter of a second; the timer changes them all together after. */
+    hints_tick(NULL);
     hint_show(hint, s_look);
 }
 
