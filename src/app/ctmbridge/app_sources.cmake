@@ -45,6 +45,7 @@ target_sources(moonlight-lib PRIVATE
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/pad_hint.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/pad_marks.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/type_into_box.c
+        ${CMAKE_SOURCE_DIR}/src/app/ui/common/wheel_scroll.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/launcher/add_server_box.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/launcher/stream_actions.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/settings/auto_bridge_window.c

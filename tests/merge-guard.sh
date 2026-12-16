@@ -662,6 +662,40 @@ in_order "... after upstream has dressed them" \
 need "the caps' PlayStation symbols are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
 
+# --- A keyboard's keys in upstream's caps, and a hint a pointer can click (rhoquinn8217, 2026-12-16) ---
+# "I want another key for when keyboard is being used." and "the button symbols in the key
+# at the bottom of the menu should be clickable and do what it says" ("with a mouse or
+# remote ... You shouldn't be able to navigate the key symbols"). src/app/ui/common/pad_hint.c
+# does both. ONE more line in upstream's button_hint_bar_add() hands it each hint, once the
+# hint has its words. Losing it compiles, and a click on a hint does nothing again.
+need "upstream's hints are handed to ours" \
+     src/app/ui/common/button_hint.c "pad_hint_item_made(item, button);"
+in_order "... once each has its words" \
+     src/app/ui/common/button_hint.c "void button_hint_bar_add" \
+     "lv_label_set_text(text, label);" "pad_hint_item_made(item, button);"
+need "a hint is a pointer's alone: no focus group, and a click takes no focus" \
+     src/app/ui/common/pad_hint.c "lv_obj_clear_flag(item, LV_OBJ_FLAG_CLICK_FOCUSABLE"
+need "a hint's click presses its key, marked as the pointer's" \
+     src/app/ui/common/pad_hint.c "key.key.windowID = PAD_HINT_WINDOW_ID;"
+need "... which the keyboard grab passes on untouched" \
+     src/app/input/bridge_keyboard.c "if (event->windowID == PAD_HINT_WINDOW_ID) {"
+need_count "the keyboard grab's shortcut and its keys make the caps a keyboard's" \
+     src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 2
+
+# --- The wheel scrolls the list under the pointer (rhoquinn8217, 2026-12-16) ---
+# "scrolling doesn't work on the settings window when it is opened above the stream."
+# src/app/ui/common/wheel_scroll.c scrolls the list under the pointer: ONE line of ours in
+# upstream's wheel driver, after its game grid and before its focused list (and its
+# include). Losing it compiles, and the wheel scrolls only the focused row's list again.
+in_order "the wheel scrolls the list under the pointer, after upstream's game grid" \
+     src/app/lvgl/input/lv_sdl_drv_wheel_input.c "static void sdl_input_read" \
+     "wheel_handle_gridview(input, &e.wheel)" "wheel_scroll_under_pointer(input->pointer.indev, e.wheel.y)"
+in_order "... and before upstream's focused list" \
+     src/app/lvgl/input/lv_sdl_drv_wheel_input.c "static void sdl_input_read" \
+     "wheel_scroll_under_pointer(input->pointer.indev, e.wheel.y)" "wheel_handle_scrollable(input, &e.wheel)"
+need "the wheel's file is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/wheel_scroll.c"
+
 # --- An Xbox pad's four colours in this fork's lists are upstream's (rhoquinn8217, 2026-12-14) ---
 # The lists at a locked Windows, at a prompt and in Desktop Mode draw a face button in
 # its own colour: a PlayStation pad's in ours, an Xbox pad's in the four of upstream's

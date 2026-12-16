@@ -642,3 +642,62 @@ and L1 still close it.
 
 **Merge guard:** "the Shortcuts page has a back button before its title" and the
 rules after it.
+
+## The hints: a keyboard's keys, and a pointer's click
+
+**Where:** `src/app/ui/common/button_hint.c`, `button_hint_bar_add()`, one line once a
+hint has its words (the line in `button_hint_cap()` was there already); the rest in
+`src/app/ui/common/pad_hint.c`, and two calls in `src/app/input/bridge_keyboard.c`.
+
+Since v1.4.0 upstream draws a hint for each button a screen answers to, an Xbox pad's
+letter in a cap with the words beside it, in a bar at the foot of the stream menu, the
+Shortcuts page, Settings and the game grid, and a cap on two of the menu's cards. This
+fork shows a PlayStation pad's symbols in those caps while one is in hand.
+
+rhoquinn8217, 2026-12-16: "We have a key for xbox and PS controllers. I want another key
+for when keyboard is being used." So while a keyboard is what is in use, each cap shows
+the key the interface reads as its button: Enter, Esc, Del, Backspace, Home and End for
+A, B, X, Y, LB and RB (`lvgl/input/lv_drv_sdl_key.c`), each in upstream's own LB and RB
+pill. By what the hint asks for, so "Swap ABXY", which swaps a pad's buttons and never a
+keyboard's keys, leaves Enter on the hint for Select. A key only a keyboard has makes it
+the keyboard's (not the arrows or Enter: the TV's remote sends those as well); so does
+the keyboard grab's Ctrl+Alt+Shift+S and every key it hands the menu, arrows included;
+a pad's press makes it the pad's again.
+
+The same day: "the button symbols in the key at the bottom of the menu should be
+clickable and do what it says", then "When I say clickable, I mean with a mouse or
+remote. You shouldn't be able to navigate the key symbols". So a hint, its cap and its
+words, takes a pointer's click: in no focus group, and the click takes no focus, so the
+arrows and a pad never land on it. The click presses that hint's keyboard key and lets
+it go, through the interface's keypad as any key, so the screen does exactly what the
+key does there; Settings handles Enter itself, and a press made of LVGL calls would not
+have matched it. The key is marked as the pointer's (`PAD_HINT_WINDOW_ID`): it does not
+turn the caps into a keyboard's, and the keyboard grab passes it on untouched.
+
+Taking upstream's line back compiles: a click on a hint does nothing again, and the
+keyboard's caps stay.
+
+**Merge guard:** "upstream's hints are handed to ours" and the rules after it.
+
+## The wheel and the list under the pointer
+
+**Where:** `src/app/lvgl/input/lv_sdl_drv_wheel_input.c`, `sdl_input_read()`, one line
+after upstream's game grid and before its focused list (and its include); the rest in
+`src/app/ui/common/wheel_scroll.c`.
+
+rhoquinn8217, 2026-12-16: "scrolling doesn't work on the settings window when it is
+opened above the stream." Down moved that list to its end; the wheel did not move it.
+Upstream's wheel scrolls the list that holds the focused row, and otherwise moves the
+focus. This fork's line first scrolls the list under the pointer, as a browser does,
+wherever the focus is. With nothing under the pointer that scrolls, or with the game
+grid there (upstream pages it), upstream's own ways go on as before.
+
+Why upstream's way left that list still is not known yet. One line in the log per turn
+of the wheel ("Wheel +1 at x,y: ...") says what this did, so a test tells a turn that
+never reached the interface from one that found nothing to scroll.
+
+Taking upstream's line back compiles, and the wheel scrolls only the focused row's list
+again.
+
+**Merge guard:** "the wheel scrolls the list under the pointer, after upstream's game
+grid" and the two rules after it.

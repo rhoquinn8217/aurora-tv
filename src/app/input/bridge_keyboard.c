@@ -24,6 +24,7 @@
 #include "ctm_bridge_gesture.h"
 #include "tv_cursor.h"
 #include "webos_popup.h"
+#include "ui/common/pad_hint.h"
 #include "ui/streaming/cursor_align.h"
 #include "stream/session.h"
 #include "stream/session_priv.h"
@@ -100,6 +101,7 @@ static const nav_key_t k_nav[] = {
  * webOS can also deliver; see bridge_keyboard_sdl_key. */
 #define FED_WINDOW_ID 0x6b626466u
 #define FED_BRIDGED_WINDOW_ID 0x6b626467u
+/* ⓘ The next number marks the key a hint's click presses: PAD_HINT_WINDOW_ID. */
 
 /* How long a key taken from one source waits for the same key from the other
  * before it is forgotten. ⓘ Long, and counted rather than timed: the app's loop
@@ -358,6 +360,11 @@ static void feed_overlay_from(int slot, bool down, char modifiers, bool bridged)
     event.key.keysym.scancode = k_nav[slot].scancode;
     event.key.keysym.sym = k_nav[slot].sym;
     event.key.keysym.mod = (modifiers & MODIFIER_SHIFT) ? KMOD_LSHIFT : KMOD_NONE;
+    if (down) {
+        /* A keyboard's key, arrows and Enter too: the hints show its keys
+         * (ui/common/pad_hint.h). */
+        pad_hint_keyboard_used();
+    }
     SDL_PushEvent(&event);
     SDL_AtomicAdd(&s_fed, 1);
 }
@@ -608,6 +615,11 @@ bool bridge_keyboard_evdev_key(stream_input_t *input, short vk, bool down, char 
 }
 
 int bridge_keyboard_sdl_key(const struct SDL_KeyboardEvent *event) {
+    /* A hint's click presses its key (ui/common/pad_hint.h): the pointer's, never a
+     * keyboard's twin, and never owed one. */
+    if (event->windowID == PAD_HINT_WINDOW_ID) {
+        return BRIDGE_KEYBOARD_KEY_PASS;
+    }
     const bool fromBridged = event->windowID == FED_BRIDGED_WINDOW_ID;
     const bool ours = event->windowID == FED_WINDOW_ID || fromBridged;
     if (!ours) {
@@ -709,6 +721,9 @@ static void send_host_shortcut(short vk) {
  * from a bridged keyboard, through the bridge core, for the record. */
 static void act_on_shortcut(int shortcut, bool bridged) {
     const char *which = bridged ? "a bridged keyboard" : "a keyboard the TV has";
+    /* The hints show a keyboard's keys from the overlay's first frame
+     * (ui/common/pad_hint.h). */
+    pad_hint_keyboard_used();
     switch (shortcut) {
         case SHORTCUT_OVERLAY:
             commons_log_info("Input", "Keyboard evdev: Ctrl+Alt+Shift+S, opening the overlay");

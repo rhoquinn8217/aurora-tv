@@ -98,4 +98,5 @@ void button_hint_bar_add(lv_obj_t *bar, ui_button_t button, const char *label) {
     lv_obj_set_style_text_font(text, lv_theme_get_font_small(bar), 0);
     lv_obj_set_style_text_color(text, lv_color_hex(HINT_TEXT), 0);
     lv_label_set_text(text, label);
+    pad_hint_item_made(item, button);   /* This fork: a pointer's click on the hint does what it says; see pad_hint.h. */
 }
