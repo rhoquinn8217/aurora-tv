@@ -194,7 +194,7 @@ void streaming_stats_create(streaming_controller_t *controller, lv_obj_t *parent
     lv_obj_set_style_bg_opa(stats, LV_OPA_30, LV_STATE_USER_1);
     lv_obj_set_user_data(stats, controller);
 
-    if (app_configuration->show_stats_compact) {
+    if (bridge_overlay_stats_compact()) {   /* This fork: never the bar while the menu is open. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
         /* Artemis lite mode: slim horizontal bar at top, full width, single line */
         lv_obj_set_size(stats, LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(stats, LV_FLEX_FLOW_ROW);
@@ -373,7 +373,7 @@ static lv_obj_t *overlay_title(lv_obj_t *parent, const char *title, streaming_co
 
 /* Layout toggle then pin, left to right — also their order in the focus group. */
 static lv_obj_t *stats_header_buttons(lv_obj_t *parent, streaming_controller_t *controller) {
-    bool compact = app_configuration->show_stats_compact;
+    bool compact = bridge_overlay_stats_compact();   /* This fork: as the panel is built. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -385,6 +385,7 @@ static lv_obj_t *stats_header_buttons(lv_obj_t *parent, streaming_controller_t *
     controller->stats_compact_btn = stats_header_btn(row, controller, compact ? MAT_SYMBOL_OPEN_IN_FULL
                                                                               : MAT_SYMBOL_CLOSE_FULLSCREEN);
     controller->stats_pin = stats_header_btn(row, controller, MAT_SYMBOL_PUSH_PIN);
+    bridge_overlay_stats_switch(controller->stats_compact_btn);   /* This fork: white while "Compact stats" is on. Why: ctmbridge/NOTES.md, "The compact switch's colour". */
     return row;
 }
 
@@ -396,7 +397,7 @@ static lv_obj_t *stats_header_btn(lv_obj_t *parent, streaming_controller_t *cont
     lv_obj_set_style_radius(btn, LV_DPX(4), 0);
     lv_obj_set_style_text_opa(btn, LV_OPA_50, 0);
     lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);
-    if (app_configuration->show_stats_compact) {
+    if (bridge_overlay_stats_compact()) {   /* This fork: as the panel is built. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_opa(btn, LV_OPA_TRANSP, 0);
         lv_obj_set_style_pad_all(btn, LV_DPX(4), 0);
@@ -434,7 +435,7 @@ lv_coord_t streaming_dock_width(void) {
 
 void streaming_stats_fit(streaming_controller_t *controller) {
     lv_obj_t *stats = controller->stats;
-    if (stats == NULL || !app_configuration->show_stats_compact) {
+    if (stats == NULL || !bridge_overlay_stats_compact()) {   /* This fork: as the panel is built. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
         return;
     }
     if (lv_obj_get_parent(stats) == lv_layer_top()) {

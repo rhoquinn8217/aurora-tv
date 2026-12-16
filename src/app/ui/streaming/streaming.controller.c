@@ -768,6 +768,7 @@ bool show_overlay(streaming_controller_t *controller) {
     }
     bridge_prompt_dismiss();   /* This fork: the pop-up a bridge raised goes, unanswered; see bridge_prompt.h. */
     overlay_showing = true;
+    bridge_overlay_stats_reshape(controller, stats_bind);   /* This fork: the stats in full while the menu is open. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
     lv_obj_clear_flag(controller->base.obj, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(controller->page_main, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(controller->page_shortcuts, LV_OBJ_FLAG_HIDDEN);
@@ -826,6 +827,7 @@ static void hide_overlay_impl(streaming_controller_t *controller) {
         return;
     }
     overlay_showing = false;
+    bridge_overlay_stats_reshape(controller, stats_bind);   /* This fork: and as "Compact stats" has them once it closes. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
     app_set_mouse_grab(&controller->global->input, true);
     session_set_mouse_grab(controller->global->session, true);
 }
@@ -1216,7 +1218,7 @@ static void streaming_set_stats_pinned(streaming_controller_t *controller, bool 
     if (pinned) {
         lv_obj_clear_flag(stats, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_parent(stats, lv_layer_top());
-        if (app_configuration->show_stats_compact) {
+        if (bridge_overlay_stats_compact()) {   /* This fork: as the panel is built. Why: ctmbridge/NOTES.md, "The stats while the menu is open". */
             lv_obj_align(stats, LV_ALIGN_TOP_LEFT, 0, 0);
         } else {
             lv_obj_align(stats, LV_ALIGN_TOP_LEFT, LV_DPX(12), LV_DPX(12));

@@ -1093,6 +1093,47 @@ need_count "... which upstream turns on as the menu opens and as the pin is set"
 need "... and names its button with a mark on it" \
      src/app/ui/streaming/streaming.view.c "lv_obj_t \*cap = button_hint_cap(card, button);"
 
+# --- The stats in full while the menu is open (rhoquinn8217, 2026-12-16) ---
+# "I don't want the stats to show up over the menu when it's turned on. It should remain
+# to the left." and "The stats to the left should never be compact in when menu opens.
+# It should show the full stats". Lines of ours in two upstream files: its reads of
+# "Compact stats" that build, space, style, size and place the panel ask
+# bridge_overlay_stats_compact() instead, which is false while the menu is open, and the
+# panel is built again as the menu opens and as it closes. Taking upstream's lines back
+# compiles: the bar shows with the menu open again, and over it when pinned.
+need_count "the stats are in full while the menu is open: built, and their marks styled, so" \
+     src/app/ui/streaming/streaming.view.c "if (bridge_overlay_stats_compact()) {" 2
+need "... their marks spaced so" \
+     src/app/ui/streaming/streaming.view.c "bool compact = bridge_overlay_stats_compact();"
+need "... sized so" \
+     src/app/ui/streaming/streaming.view.c "if (stats == NULL || !bridge_overlay_stats_compact()) {"
+need "... and placed so when pinned" \
+     src/app/ui/streaming/streaming.controller.c "        if (bridge_overlay_stats_compact()) {"
+in_order "... built again as the menu opens, once it counts as open" \
+     src/app/ui/streaming/streaming.controller.c "bool show_overlay(streaming_controller_t *controller) {" \
+     "overlay_showing = true;" "bridge_overlay_stats_reshape(controller, stats_bind);"
+in_order "... and as it closes, once it counts as closed" \
+     src/app/ui/streaming/streaming.controller.c "static void hide_overlay_impl(streaming_controller_t *controller) {" \
+     "overlay_showing = false;" "bridge_overlay_stats_reshape(controller, stats_bind);"
+# ⓘ And no other read of the setting: a new one in a merge would build, size or place
+# the panel by the setting alone. Look at what it does, and ask the function above if
+# it is about the panel's shape. The one left in the controller is upstream's switch,
+# which turns the setting over.
+absent "upstream's view reads Compact stats only through ours" \
+     src/app/ui/streaming/streaming.view.c "app_configuration->show_stats_compact"
+need_count "... and its controller only to turn it over" \
+     src/app/ui/streaming/streaming.controller.c "show_stats_compact" 1
+
+# --- The compact switch is white while "Compact stats" is on (rhoquinn8217, 2026-12-16) ---
+# "when switch one is clicked, can you make symbol white instead of gray?" A line of ours
+# in upstream's view. Taking upstream's back compiles, and the switch is grey whatever
+# the setting. It rests on upstream drawing a mark of the panel white while it is on.
+in_order "the compact switch is white while Compact stats is on" \
+     src/app/ui/streaming/streaming.view.c "static lv_obj_t *stats_header_buttons(" \
+     "controller->stats_pin = stats_header_btn(" "bridge_overlay_stats_switch(controller->stats_compact_btn);"
+need "... as upstream draws a mark of the panel white while it is on" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

@@ -563,6 +563,55 @@ bool bridge_overlay_stats_area(lv_area_t *area) {
     return true;
 }
 
+bool bridge_overlay_stats_compact(void) {
+    return app_configuration->show_stats_compact && !streaming_overlay_shown();
+}
+
+void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller)) {
+    lv_obj_t *old_stats = controller->stats;
+    /* ⓘ Upstream's own sign of the shape built: only the bar has the one-line label. */
+    if (old_stats == NULL || (controller->stats_compact_label != NULL) == bridge_overlay_stats_compact()) {
+        return;
+    }
+    lv_obj_t *parent = lv_obj_get_parent(old_stats);
+    const uint32_t index = lv_obj_get_index(old_stats);
+    const bool hidden = lv_obj_has_flag(old_stats, LV_OBJ_FLAG_HIDDEN);
+    /* Pinned as upstream tells it (streaming_set_stats_pinned): over the stream, on the top layer. */
+    const bool pinned = parent == lv_layer_top();
+    lv_obj_t *focused = lv_group_get_focused(controller->group);
+    const bool on_switch = focused != NULL && focused == controller->stats_compact_btn;
+    const bool on_pin = focused != NULL && focused == controller->stats_pin;
+    const bool key_focus = (on_switch || on_pin) && lv_obj_has_state(focused, LV_STATE_FOCUS_KEY);
+
+    commons_log_info("Streaming", "The stats as the menu %s: the %s panel", streaming_overlay_shown() ? "opens" : "closes",
+                     bridge_overlay_stats_compact() ? "compact" : "full");
+    lv_obj_del(old_stats);
+    streaming_stats_create(controller, parent);
+    bind(controller);
+    lv_obj_move_to_index(controller->stats, (int32_t) index);
+    if (hidden) {
+        lv_obj_add_flag(controller->stats, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (pinned) {
+        lv_obj_add_state(controller->stats, LV_STATE_USER_1);
+        lv_obj_add_state(controller->stats_pin, LV_STATE_CHECKED);
+    }
+    if (on_switch || on_pin) {
+        lv_obj_t *again = on_switch ? controller->stats_compact_btn : controller->stats_pin;
+        lv_group_focus_obj(again);
+        if (key_focus) {
+            lv_obj_add_state(again, LV_STATE_FOCUS_KEY);
+        }
+    }
+    streaming_refresh_stats();
+}
+
+void bridge_overlay_stats_switch(lv_obj_t *button) {
+    if (button != NULL && app_configuration->show_stats_compact) {
+        lv_obj_add_state(button, LV_STATE_CHECKED);
+    }
+}
+
 void bridge_overlay_menu_aside(bool aside) {
     /* ⓘ Upstream shows its dock at every opening of the menu (show_overlay), so a
      * menu opened afresh is never without it, whatever was left here. */

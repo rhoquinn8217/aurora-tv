@@ -59,6 +59,31 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
  * the top left, where this fork's lists are (lock_numpad.c), which keep clear of it. */
 bool bridge_overlay_stats_area(lv_area_t *area);
 
+/* ⭐ THE STATS IN FULL WHILE THE MENU IS OPEN (rhoquinn8217, 2026-12-16: "I don't want the
+ * stats to show up over the menu when it's turned on. It should remain to the left." and
+ * "The stats to the left should never be compact in when menu opens. It should show the
+ * full stats"). Upstream builds its stats panel as "Compact stats" says, a bar across the
+ * top or the full panel, and the bar stays the bar with the menu open; pinned, it runs
+ * over the menu. Here the panel is built as this says: the bar only while the menu is
+ * closed, so the menu always has the full panel at the top left, pinned or not. Asked by
+ * upstream's lines that read the setting to build, size and place the panel (one-line
+ * hooks: ctmbridge/NOTES.md, "The stats while the menu is open"). */
+bool bridge_overlay_stats_compact(void);
+
+/* Builds the panel again where the shape it has is not the one the line above asks for,
+ * as upstream's own switch does: same parent and place among its siblings, shown or
+ * hidden and pinned as it was, the focus on the same button. `bind` is upstream's
+ * stats_bind, which connects the new panel's buttons. Called as the menu opens and as it
+ * closes. */
+void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller));
+
+/* ⭐ THE COMPACT SWITCH IS WHITE WHILE "Compact stats" IS ON (rhoquinn8217, 2026-12-16:
+ * "when switch one is clicked, can you make symbol white instead of gray?"): upstream
+ * draws the two marks of its stats panel at half strength unless they are on, and only
+ * the pin is ever on, while the stats are pinned. The switch is on now while the setting
+ * is, and white as the pin is. For upstream's switch, just made. */
+void bridge_overlay_stats_switch(lv_obj_t *button);
+
 /* The stream menu steps aside for a page that stands where it does, and is back as
  * that page closes: the page is a tenth see-through, and the menu's cards showed
  * through it. Only the menu's dock: the overlay it stands on stays, and with it the

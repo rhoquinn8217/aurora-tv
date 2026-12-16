@@ -545,3 +545,68 @@ Taking upstream's number back compiles: the menu and the page are 30% wide
 again, and a device's name on the USB Bridge page is cut short with dots.
 
 **Merge guard:** "the menu is as wide as the USB Bridge panel was".
+
+## The stats while the menu is open
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, where it reads "Compact stats"
+to build the stats panel (`streaming_stats_create()`), to space and style its two
+marks (`stats_header_buttons()`, `stats_header_btn()`) and to size it
+(`streaming_stats_fit()`); `src/app/ui/streaming/streaming.controller.c`, where it
+reads it to place the panel when pinned (`streaming_set_stats_pinned()`), and a line
+each in `show_overlay()` and `hide_overlay_impl()`.
+
+Since v1.4.0 upstream's stats come in two shapes, by the setting "Compact stats"
+(in Settings, and the switch at the top of the panel): the full panel at the top
+left, or a thin bar across the top of the screen. The shape is the setting's
+whatever else is on the screen. With the menu open the bar stays a bar, stopping
+where the menu starts; pinned over the stream it is on the screen's top layer, as
+wide as the screen, and runs over the menu.
+
+rhoquinn8217, 2026-12-16: "I don't want the stats to show up over the menu when
+it's turned on. It should remain to the left." and "The stats to the left should
+never be compact in when menu opens. It should show the full stats". So with the
+menu open the panel is the full one at the top left, pinned or not, whatever the
+setting says. With the menu closed it is as upstream has it.
+
+The setting itself is never changed for this. The shape is asked of
+`bridge_overlay_stats_compact()` (`ui/streaming/bridge_overlay.c`): the setting
+while the menu is closed, false while it is open. Upstream's reads of the setting
+listed above ask that instead, and the panel is built again as the menu opens and
+as it closes wherever its shape is not that one (`bridge_overlay_stats_reshape()`:
+upstream's own switch's steps, without the switch). The switch at the top of the
+panel still turns the setting over with the menu open. What it changes shows once
+the menu closes, and the switch tells the setting by its colour ("The compact
+switch's colour"). Built in full, the panel shows the full panel's mark on the
+switch, the two arrows pointing in, as upstream's full panel does.
+
+Upstream's comment on `streaming_stats_create()` in `streaming.controller.h` goes
+on saying the setting selects the layout. It is left as it is: read it as "the
+setting, while the menu is closed".
+
+Taking upstream's lines back compiles: the bar shows with the menu open again, and
+over the menu when pinned. With only some of them back, a full panel takes the bar's
+width or place, or the bar the full panel's.
+
+**Merge guard:** "the stats are in full while the menu is open: built, and their
+marks styled, so" and the rules after it.
+
+## The compact switch's colour
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `stats_header_buttons()`, one
+line after its two marks are made.
+
+Upstream draws the two marks at the top of its stats panel, the switch between the
+full panel and the bar and the pin, at half strength, and white while one is on
+(`LV_STATE_CHECKED`). Only the pin is ever on, while the stats are pinned, so the
+switch was always grey.
+
+rhoquinn8217, 2026-12-16, of the switch: "when switch one is clicked, can you make
+symbol white instead of gray?" So the switch is on while "Compact stats" is, white
+as the pin is while pinned (`bridge_overlay_stats_switch()` in
+`ui/streaming/bridge_overlay.c`). With the menu open the panel is always the full
+one ("The stats while the menu is open"), so there the colour is what says whether
+the stats are the bar while playing.
+
+Taking upstream's line back compiles: the switch is grey whatever the setting.
+
+**Merge guard:** "the compact switch is white while Compact stats is on".
