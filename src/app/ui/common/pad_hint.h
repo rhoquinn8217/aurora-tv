@@ -34,3 +34,7 @@
 /* Upstream's cap, just made: `label` its letter, `button` the one it shows, after
  * "Swap ABXY". */
 void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button);
+
+/* The cap upstream made on `parent` (a card of its stream menu names its button with
+ * one), or NULL. For a mark of ours that stands beside it (ui/streaming/bridge_overlay.c). */
+lv_obj_t *pad_hint_cap_in(const lv_obj_t *parent);

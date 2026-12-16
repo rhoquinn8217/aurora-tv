@@ -28,6 +28,10 @@
  * theme's violet, as upstream's Stats card is filled while the stats are pinned. The
  * check is the one upstream's Virtual Mouse button had from 2026-10-28 until Desktop
  * Mode replaced it.
+ * ⭐ AND THE SAME CHECK ON UPSTREAM'S STATS CARD WHILE THE STATS ARE PINNED
+ * (rhoquinn8217, 2026-12-16: "stats needs a checkbox like our Desktop Mode button"), left
+ * of its R1, which stays: drawn with the card, so it follows the card's own on state
+ * wherever upstream changes it.
  *
  * ⓘ ONE LINE IN UPSTREAM'S FILES makes all of this: the call in streaming.view.c, right
  * after upstream's own four cards. Nothing is in its controller. The arrows are taken

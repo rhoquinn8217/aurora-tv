@@ -1080,6 +1080,19 @@ need "a key pressed while another is held lets the held one go first" \
 need "... and goes in on the next read" \
      src/app/lvgl/input/lv_drv_sdl_key.c "if (handover_pending) {"
 
+# --- The Stats card's check while the stats are pinned (rhoquinn8217, 2026-12-16) ---
+# "stats needs a checkbox like our Desktop Mode button". No line of ours in upstream's
+# files: the check is drawn with upstream's Stats card whenever that card is on, left
+# of its button's mark (src/app/ui/streaming/bridge_overlay.c, stats_mark_draw). It
+# rests on upstream turning the card on as the menu opens and wherever the pin
+# changes: were either line to go, the check would no longer follow the pin.
+need "the check is drawn with upstream's Stats card" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(controller->stats_btn, stats_mark_draw, LV_EVENT_DRAW_POST, NULL);"
+need_count "... which upstream turns on as the menu opens and as the pin is set" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);" 2
+need "... and names its button with a mark on it" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t \*cap = button_hint_cap(card, button);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

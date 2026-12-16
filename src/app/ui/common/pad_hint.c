@@ -137,6 +137,15 @@ static int SDLCALL press_watch(void *userdata, SDL_Event *event) {
     return 1;
 }
 
+lv_obj_t *pad_hint_cap_in(const lv_obj_t *parent) {
+    for (const hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
+        if (lv_obj_get_parent(hint->cap) == parent) {
+            return hint->cap;
+        }
+    }
+    return NULL;
+}
+
 void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button) {
     /* A button upstream adds later keeps upstream's cap until it has a mark here. */
     if (cap == NULL || label == NULL || button > UI_BUTTON_RB) {

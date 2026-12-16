@@ -17,6 +17,7 @@
 #include "bridge_prompt.h"
 #include "desktop_mode.h"
 #include "ui/common/bt_panel.h"
+#include "ui/common/pad_hint.h"
 
 /* ⭐ THE LOOK OF UPSTREAM'S CARDS, COPIED (its dock_card, dock_focus_style and
  * dock_take_focus in streaming.view.c, which are that file's own): the same width,
@@ -143,9 +144,25 @@ static void desktop_look(void) {
     }
 }
 
+/* The mark's size on `card`: that of upstream's button marks on its cards
+ * (button_hint_cap). */
+static lv_coord_t check_size(lv_obj_t *card) {
+    return lv_font_get_line_height(lv_theme_get_font_small(card)) + LV_DPX(6);
+}
+
+/* The check in a circle `size` across: the picture's path (5,12.5) (9.4,16.9) (19,7.4)
+ * on a 24 grid, in the middle 70% of the circle. Gives the stroke's width. */
+static lv_coord_t check_points(lv_coord_t size, lv_point_t points[3]) {
+    const lv_coord_t box = size * 70 / 100;
+    const lv_coord_t off = (size - box) / 2;
+    points[0] = (lv_point_t) {(lv_coord_t) (off + box * 50 / 240), (lv_coord_t) (off + box * 125 / 240)};
+    points[1] = (lv_point_t) {(lv_coord_t) (off + box * 94 / 240), (lv_coord_t) (off + box * 169 / 240)};
+    points[2] = (lv_point_t) {(lv_coord_t) (off + box * 190 / 240), (lv_coord_t) (off + box * 74 / 240)};
+    return LV_MAX(2, box * 34 / 240);
+}
+
 static void desktop_badge_create(lv_obj_t *card) {
-    /* The size of upstream's button marks on its cards (button_hint_cap). */
-    const lv_coord_t size = lv_font_get_line_height(lv_theme_get_font_small(card)) + LV_DPX(6);
+    const lv_coord_t size = check_size(card);
     lv_obj_t *badge = lv_obj_create(card);
     lv_obj_remove_style_all(badge);
     lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN);
@@ -156,16 +173,10 @@ static void desktop_badge_create(lv_obj_t *card) {
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
     lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, 0, 0);
 
-    /* The check: the picture's path (5,12.5) (9.4,16.9) (19,7.4) on a 24 grid,
-     * in the middle 70% of the circle. */
-    const lv_coord_t box = size * 70 / 100;
-    const lv_coord_t off = (size - box) / 2;
-    s_desktop_tick[0] = (lv_point_t) {(lv_coord_t) (off + box * 50 / 240), (lv_coord_t) (off + box * 125 / 240)};
-    s_desktop_tick[1] = (lv_point_t) {(lv_coord_t) (off + box * 94 / 240), (lv_coord_t) (off + box * 169 / 240)};
-    s_desktop_tick[2] = (lv_point_t) {(lv_coord_t) (off + box * 190 / 240), (lv_coord_t) (off + box * 74 / 240)};
+    const lv_coord_t stroke = check_points(size, s_desktop_tick);
     lv_obj_t *tick = lv_line_create(badge);
     lv_line_set_points(tick, s_desktop_tick, 3);
-    lv_obj_set_style_line_width(tick, LV_MAX(2, box * 34 / 240), 0);
+    lv_obj_set_style_line_width(tick, stroke, 0);
     lv_obj_set_style_line_color(tick, DESKTOP_TICK_COLOUR, 0);
     lv_obj_set_style_line_rounded(tick, true, 0);
 
@@ -173,6 +184,66 @@ static void desktop_badge_create(lv_obj_t *card) {
     s_desktop_badge = badge;
     s_desktop_shown = -1;
     desktop_look();
+}
+
+/* ⭐ THE SAME CHECK ON UPSTREAM'S STATS CARD WHILE THE STATS ARE PINNED (rhoquinn8217,
+ * 2026-12-16: "stats needs a checkbox like our Desktop Mode button"): Desktop Mode's
+ * circle and check, at its size, left of the card's R1, which stays. The card keeps its
+ * violet.
+ * ⓘ DRAWN WITH THE CARD rather than made as a child of it, so it follows the card's own
+ * on state, which upstream sets wherever the pin changes (the card, R1, the pin on its
+ * stats panel, the control port's `stats`) and again as the menu opens: no line in
+ * upstream's files, and never a frame behind the violet. Desktop Mode's stays a child of
+ * its card, shown by the timer above, as it was; the two marks share their size, their
+ * points and their colours (check_size, check_points). */
+#define STATS_MARK_GAP LV_DPX(6)   /* to the R1: what upstream leaves between a hint's cap and its words */
+
+static void stats_mark_draw(lv_event_t *event) {
+    lv_obj_t *card = lv_event_get_target(event);
+    if (!lv_obj_has_state(card, LV_STATE_CHECKED)) {
+        return;
+    }
+    const lv_coord_t size = check_size(card);
+    lv_area_t mark;
+    lv_obj_t *cap = pad_hint_cap_in(card);
+    if (cap != NULL) {
+        lv_area_t at;
+        lv_obj_get_coords(cap, &at);
+        mark.x2 = (lv_coord_t) (at.x1 - STATS_MARK_GAP - 1);
+        mark.y1 = (lv_coord_t) (at.y1 + (lv_area_get_height(&at) - size) / 2);
+    } else {
+        /* A card without its button's mark: the corner, as Desktop Mode's. */
+        lv_area_t content;
+        lv_obj_get_content_coords(card, &content);
+        mark.x2 = content.x2;
+        mark.y1 = content.y1;
+    }
+    mark.x1 = (lv_coord_t) (mark.x2 - size + 1);
+    mark.y2 = (lv_coord_t) (mark.y1 + size - 1);
+
+    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(event);
+    lv_draw_rect_dsc_t circle;
+    lv_draw_rect_dsc_init(&circle);
+    circle.radius = LV_RADIUS_CIRCLE;
+    circle.bg_color = lv_color_white();
+    circle.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(draw_ctx, &circle, &mark);
+
+    lv_point_t points[3];
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.width = check_points(size, points);
+    line.color = DESKTOP_TICK_COLOUR;
+    line.opa = LV_OPA_COVER;
+    line.round_start = 1;
+    line.round_end = 1;
+    /* As lv_line draws Desktop Mode's: the two strokes, rounded at the ends of the whole. */
+    for (int i = 0; i < 2; i++) {
+        const lv_point_t from = {(lv_coord_t) (mark.x1 + points[i].x), (lv_coord_t) (mark.y1 + points[i].y)};
+        const lv_point_t to = {(lv_coord_t) (mark.x1 + points[i + 1].x), (lv_coord_t) (mark.y1 + points[i + 1].y)};
+        lv_draw_line(draw_ctx, &line, &from, &to);
+        line.round_start = 0;
+    }
 }
 
 /* Everything kept about a streaming screen goes with it, the timer first, or it would
@@ -457,6 +528,9 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
         lv_obj_set_style_bg_color(theirs[i], CARD_ON, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
         lv_group_remove_obj(theirs[i]);
         lv_group_add_obj(controller->group, theirs[i]);
+    }
+    if (controller->stats_btn != NULL) {
+        lv_obj_add_event_cb(controller->stats_btn, stats_mark_draw, LV_EVENT_DRAW_POST, NULL);
     }
 
     card_retire(controller->kbd_btn);
