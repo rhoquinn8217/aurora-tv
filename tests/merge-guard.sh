@@ -736,6 +736,17 @@ need "... and back as it closes" \
      src/app/ui/streaming/ctm_panel.c "ctm_menu_aside(false);"
 need "the page's frame is built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/menu_page.c"
+# ⓘ The Bluetooth Devices panel is a page too (rhoquinn8217, 2026-12-15: "same look"),
+# wider than the menu by what a DualSense Edge's name needs beside its Forget ("Stretch
+# it so at least the Dual Sense Edge's name fits"), with the menu aside under it as under
+# the USB Bridge page. All three lines are in a file of ours; they are here because they
+# rest on the same dock of upstream's.
+need "the Bluetooth Devices panel is a page of the menu, as wide as a name needs" \
+     src/app/ui/common/bt_panel.c "lv_obj_t \*page = menu_page_create_wide(s_win, btp_row_room(s_win));"
+need "... with the menu aside while it is up" \
+     src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(true);"
+need "... and back as it closes" \
+     src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(false);"
 need "Desktop Mode's list keeps off the wider menu" \
      src/app/ui/streaming/lock_numpad.c "\*x = list_off_menu(\*x, (lv_coord_t) (stats.x2 + 1));"
 # ⓘ Which rests on upstream showing its menu at every opening: ours hides the menu's

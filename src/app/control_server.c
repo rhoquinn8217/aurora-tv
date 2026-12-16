@@ -175,7 +175,7 @@ static void cmd_help(control_job_t *job)
                "crash test|thread       crash the app on purpose, on its own loop or on a thread, to prove it\n"
                "bt <method> [json]      one call to the TV's Bluetooth controller service, and its answer\n"
                "                        (getPairedDeviceLists, requestDiscovery, cancelDiscovery and the rest)\n"
-               "bt panel [stream|close] the Bluetooth controllers panel: in the middle, on the right, or closed\n"
+               "bt panel [stream|close] the Bluetooth Devices page: over the dashboard, over a stream, or closed\n"
                "bt state                what the panel shows: the TV's devices, the search, the status line\n"
                "bt refresh | search on|off | forget <address>|all   what the panel's buttons do\n"
                "<device> is its number, its node, its vid:pid, or part of its name; <n> is from groups\n");

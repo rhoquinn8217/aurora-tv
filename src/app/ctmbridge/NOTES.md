@@ -531,6 +531,16 @@ Mode and the menu are together a little wider than the screen, so with the menu
 open that list gives up its gap and moves left (`list_off_menu` in
 `ui/streaming/lock_numpad.c`).
 
+A page may be wider than the menu, where what it shows needs the room
+(rhoquinn8217, 2026-12-15: "A reason why the menu can't be a stretch longer
+when we need it to be?"). The page is this fork's own object, drawn where the
+menu is, so that takes no line in upstream's files: `menu_page_create_wide` in
+`ui/common/menu_page.c`. The Bluetooth Devices page (`ui/common/bt_panel.c`)
+asks for the room a DualSense Edge's name needs on one line beside its Forget
+("Stretch it so at least the Dual Sense Edge's name fits"), near 46% of a 16:9
+screen. The menu itself keeps its 38: the left edge moves out as that page
+opens and back as it closes.
+
 Taking upstream's number back compiles: the menu and the page are 30% wide
 again, and a device's name on the USB Bridge page is cut short with dots.
 

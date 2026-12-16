@@ -489,6 +489,19 @@ bool bridge_overlay_stats_area(lv_area_t *area) {
     return true;
 }
 
+void bridge_overlay_menu_aside(bool aside) {
+    /* ⓘ Upstream shows its dock at every opening of the menu (show_overlay), so a
+     * menu opened afresh is never without it, whatever was left here. */
+    if (s_controller == NULL || s_controller->dock == NULL) {
+        return;
+    }
+    if (aside) {
+        lv_obj_add_flag(s_controller->dock, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(s_controller->dock, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 /* ⭐ The card turns Desktop Mode on or off, and the menu stays open: its check and its
  * list show the change at once (ui/streaming/lock_numpad.h). Turned on, its warning
  * comes, as every time (bridge_prompt.h). */

@@ -29,23 +29,42 @@ static lv_obj_t *row_create(lv_obj_t *page) {
     return row;
 }
 
+/* The page's margins at its sides, and its one edge. ⓘ LVGL counts a border's width in
+ * from every side, the sides it does not draw included. */
+#define PAGE_PAD LV_DPX(18)
+#define PAGE_EDGE LV_DPX(1)
+
 lv_obj_t *menu_page_create(lv_obj_t *parent) {
+    return menu_page_create_wide(parent, 0);
+}
+
+lv_obj_t *menu_page_create_wide(lv_obj_t *parent, lv_coord_t room) {
+    /* As wide as the menu, or as the room asked for takes with the margins round it. */
+    lv_coord_t width = streaming_dock_width();
+    const lv_coord_t asked = (lv_coord_t) (room + 2 * (PAGE_PAD + PAGE_EDGE));
+    if (asked > width) {
+        width = asked;
+    }
+    const lv_coord_t screen = lv_disp_get_hor_res(lv_disp_get_default());
+    if (width > screen) {
+        width = screen;
+    }
     lv_obj_t *page = lv_obj_create(parent);
     lv_obj_remove_style_all(page);
     /* The dock: where it is, how wide, its colour a tenth see-through, its one edge. */
-    lv_obj_set_size(page, streaming_dock_width(), LV_PCT(100));
+    lv_obj_set_size(page, width, LV_PCT(100));
     lv_obj_align(page, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_bg_color(page, MENU_PAGE_BG, 0);
     lv_obj_set_style_bg_opa(page, LV_OPA_90, 0);
     lv_obj_set_style_border_side(page, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(page, LV_DPX(1), 0);
+    lv_obj_set_style_border_width(page, PAGE_EDGE, 0);
     lv_obj_set_style_border_color(page, MENU_PAGE_EDGE, 0);
     lv_obj_set_style_text_color(page, lv_color_white(), 0);
     /* Its page: a column, with the menu's own margins and gap. ⓘ One object for the
      * two of upstream's: LVGL counts a border's width in from every side, so what
      * the page holds starts where the menu's cards do. */
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_hor(page, LV_DPX(18), 0);
+    lv_obj_set_style_pad_hor(page, PAGE_PAD, 0);
     lv_obj_set_style_pad_top(page, LV_DPX(22), 0);
     lv_obj_set_style_pad_bottom(page, LV_DPX(14), 0);
     lv_obj_set_style_pad_gap(page, LV_DPX(8), 0);
@@ -81,6 +100,29 @@ static lv_obj_t *button_create(lv_obj_t *parent) {
     lv_group_set_default(joined);
     menu_page_ring(button);
     return button;
+}
+
+lv_obj_t *menu_page_button(lv_obj_t *parent) {
+    return button_create(parent);
+}
+
+lv_obj_t *menu_page_card(lv_obj_t *parent) {
+    lv_obj_t *card = lv_obj_create(parent);
+    lv_obj_remove_style_all(card);
+    lv_obj_set_size(card, LV_PCT(100), LV_SIZE_CONTENT);
+    /* What a device's row on the USB Bridge page has (ctm_panel.c, ctm_make_dev_row):
+     * the corners of a row in the menu's Shortcuts list, and the ring's width of edge,
+     * there all along and unseen, so a card neither grows nor shifts with the focus. */
+    lv_obj_set_style_pad_hor(card, MENU_PAGE_CARD_PAD, 0);
+    lv_obj_set_style_pad_ver(card, LV_DPX(5), 0);
+    lv_obj_set_style_radius(card, LV_DPX(10), 0);
+    lv_obj_set_style_border_width(card, MENU_PAGE_RING_WIDTH, 0);
+    lv_obj_set_style_border_color(card, MENU_PAGE_RING, 0);
+    lv_obj_set_style_border_opa(card, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(card, MENU_PAGE_CARD, 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    return card;
 }
 
 lv_obj_t *menu_page_title(lv_obj_t *page, const char *title) {

@@ -55,4 +55,12 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
  * the top left, where this fork's lists are (lock_numpad.c), which keep clear of it. */
 bool bridge_overlay_stats_area(lv_area_t *area);
 
+/* The stream menu steps aside for a page that stands where it does, and is back as
+ * that page closes: the page is a tenth see-through, and the menu's cards showed
+ * through it. Only the menu's dock: the overlay it stands on stays, and with it the
+ * hold on what reaches the game. Nothing happens with no stream menu made.
+ * ⓘ For the Bluetooth Devices page (ui/common/bt_panel.c). The USB Bridge page has
+ * its own, by the owner it keeps (ctm_panel.c, ctm_menu_aside). */
+void bridge_overlay_menu_aside(bool aside);
+
 #endif /* BRIDGE_OVERLAY_H */

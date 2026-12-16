@@ -43,32 +43,40 @@ lv_obj_t *bt_panel_mark(lv_obj_t *parent, lv_point_t *points, lv_coord_t box, lv
 #include "app.h"
 #include "app_settings.h"   /* the check box's setting, saved at once */
 #include "ui/ui_input.h"
+#include "ui/common/menu_page.h"
+#include "ui/streaming/bridge_overlay.h"   /* the menu steps aside under the page */
 #include "util/i18n.h"
 #include "input/bt_pairing.h"
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
 #include "lvgl/theme/lv_theme_moonlight_colors.h"
 
-/* ⓘ The USB Bridge panel's palette, as the Auto Bridge window has it, so the
- * three read as one family; and red for what forgets. */
-#define BTP_COL_CARD    lv_color_hex(0x12181d)
-#define BTP_COL_ROW     lv_color_hex(0x1a232b)
-#define BTP_COL_FOCUS   lv_color_hex(0x2563eb)
-#define BTP_COL_BORDER  lv_color_hex(0x2a3540)
-#define BTP_COL_TXT     lv_color_hex(0xf5f8fa)
-#define BTP_COL_SUB     lv_color_hex(0x95a3b0)
+/* ⓘ The stream menu's colours since 2026-12-15 (ui/common/menu_page.h). These are
+ * the page's own, where the menu has none: green for what is connected, a dark red
+ * for a device's Forget and a dark green for its Pair. Until then the USB Bridge
+ * panel's palette of that time, as the Auto Bridge window has it. */
 #define BTP_COL_ON      lv_color_hex(0x4ade80)
 #define BTP_COL_FORGET  lv_color_hex(0x3a2326)
 #define BTP_COL_FORGET_TXT lv_color_hex(0xfca5a5)
-#define BTP_COL_ALL     lv_palette_main(LV_PALETTE_RED)
 #define BTP_COL_PAIR    lv_color_hex(0x1f3a2b)
 #define BTP_COL_PAIR_TXT lv_color_hex(0x86efac)
+
+/* A device's row: the icon's place, the gap between its parts, and the padding at
+ * the sides of its button. ⓘ One set of numbers for building a row and for working
+ * out the room a row needs (btp_row_room), so the two cannot drift apart. */
+#define BTP_ICON_WIDTH LV_DPX(24)
+#define BTP_ROW_GAP    LV_DPX(10)
+#define BTP_CHIP_PAD   LV_DPX(13)
+/* ⭐ THE NAME THE PAGE IS MADE WIDE ENOUGH FOR (rhoquinn8217, 2026-12-15: "Stretch it
+ * so at least the Dual Sense Edge's name fits. Anything longer should be cut off and
+ * with a "..." to indicate it's name is longer"): what a TV calls a DualSense Edge. */
+#define BTP_NAME_YARDSTICK "DualSense Edge Wireless Controller"
 
 /* The top bar's icon size, as launcher.view.c and stream_actions.c have it. */
 #define TOPBAR_BTN_SIZE 40
 
 static lv_obj_t   *s_win;
-static lv_obj_t   *s_card;
+static bool        s_over_stream;    /* opened over a stream, so the menu was put aside */
 static lv_group_t *s_group;
 static lv_obj_t   *s_close;
 static lv_obj_t   *s_count;
@@ -171,36 +179,72 @@ static void btp_auto_cb(lv_event_t *e) {
     btp_auto_look();
 }
 
+/* A line of the page's. ⭐ One that does not wrap is ONE LINE HIGH, and what does
+ * not fit on it ends in "..." (rhoquinn8217, 2026-12-15, of a device's name).
+ * ⓘ The height is what makes it so: a label as high as its words takes a second
+ * line instead, and LVGL puts its dots only where the words run past a height the
+ * label was given (lv_label.c, LV_LABEL_LONG_DOT). */
 static lv_obj_t *btp_text(lv_obj_t *parent, const char *text, lv_color_t color, const lv_font_t *font, bool wrap) {
     lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
-    lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, color, 0);
     lv_obj_set_style_text_font(l, font, 0);
+    lv_label_set_long_mode(l, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, LV_PCT(100));
+    if (!wrap) {
+        lv_obj_set_height(l, lv_font_get_line_height(font));
+    }
+    lv_label_set_text(l, text);
     return l;
 }
 
-/* A button of the panel's: the colour it rests in, blue when selected. */
-static lv_obj_t *btp_button(lv_obj_t *parent, lv_color_t bg, lv_color_t fg, const char *text) {
-    lv_obj_t *b = lv_btn_create(parent);
-    lv_obj_remove_style_all(b);
+/* A row's own button, Forget or Pair: a small pill in its colour, with the menu's
+ * ring when the keys are on it. ⓘ Its colour with the focus too: the theme gives a
+ * focused button its own grey, which took the red from a Forget just as the keys
+ * reached it. */
+static lv_obj_t *btp_chip(lv_obj_t *parent, lv_color_t bg, lv_color_t fg, const char *text) {
+    lv_obj_t *b = menu_page_button(parent);
     lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(b, LV_DPX(14), 0);
-    lv_obj_set_style_pad_ver(b, LV_DPX(8), 0);
-    lv_obj_set_style_radius(b, LV_DPX(6), 0);
+    lv_obj_set_style_pad_hor(b, BTP_CHIP_PAD, 0);
+    lv_obj_set_style_pad_ver(b, LV_DPX(2), 0);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(b, bg, 0);
+    lv_obj_set_style_bg_color(b, bg, LV_STATE_FOCUSED);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(b, BTP_COL_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_text_color(b, fg, 0);
-    lv_obj_set_style_text_color(b, BTP_COL_TXT, LV_STATE_FOCUS_KEY);
-    if (text != NULL) {
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, text);
-        lv_obj_center(l);
-    }
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, lv_theme_get_font_small(b), 0);
+    lv_obj_set_style_text_color(l, fg, 0);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
     btp_keys(b);
     return b;
+}
+
+static lv_coord_t btp_text_width(const char *text, const lv_font_t *font) {
+    lv_point_t size;
+    lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+/* ⭐ THE ROOM A ROW NEEDS FOR THE YARDSTICK NAME ON ONE LINE, beside the wider of
+ * its two buttons. Measured in the fonts the page is drawn in, so it holds at every
+ * screen size and in every language Forget and Pair are written in. The page asks
+ * the menu's frame for this much (menu_page_create_wide), and is the menu's own
+ * width wherever that already gives it: on a 16:9 TV the page comes out near 46% of
+ * the screen against the menu's 38, and on a 21:9 monitor hardly wider than the
+ * menu, a name being narrower against a wider screen.
+ * ⓘ The box this page took the place of was 52% wide over a stream and 62% on the
+ * dashboard, for the same name (rhoquinn8217, 2026-10-29: "widen the panel for
+ * longer controller names"). */
+static lv_coord_t btp_row_room(lv_obj_t *obj) {
+    const lv_font_t *small = lv_theme_get_font_small(obj);
+    const lv_coord_t name = btp_text_width(BTP_NAME_YARDSTICK, lv_theme_get_font_normal(obj));
+    const lv_coord_t button = (lv_coord_t) (LV_MAX(btp_text_width(locstr("Forget"), small),
+                                                   btp_text_width(locstr("Pair"), small)) +
+                                            2 * (BTP_CHIP_PAD + MENU_PAGE_RING_WIDTH));
+    /* ⓘ And LV_DPX(4) over: a name that fits to the pixel by this sum can still be
+     * a pixel short where LVGL breaks the line, and would show the dots. */
+    return (lv_coord_t) (2 * (MENU_PAGE_RING_WIDTH + MENU_PAGE_CARD_PAD) + BTP_ICON_WIDTH + BTP_ROW_GAP + name +
+                         LV_DPX(4) + BTP_ROW_GAP + button);
 }
 
 static void btp_pair_cb(lv_event_t *e) {
@@ -210,29 +254,23 @@ static void btp_pair_cb(lv_event_t *e) {
     }
 }
 
-/* One device: the controller icon or its space, its name, a line under it,
- * and one button, which this returns. */
+/* One device, on a card of the menu's: the controller icon or its space, its name
+ * with a line under it, and one button, which this returns.
+ * ⭐ THE NAME BESIDE THE BUTTON, on one line, as the box before the page had it:
+ * the page is made wide enough for that (btp_row_room). At the menu's own width the
+ * name had to go on a line of its own, over the button. */
 static lv_obj_t *btp_row(const char *name, bool gamepad, const char *line, lv_color_t line_color,
                          lv_color_t bg, lv_color_t fg, const char *button) {
-    lv_obj_t *row = lv_obj_create(s_list);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t *row = menu_page_card(s_list);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(row, LV_DPX(8), 0);
-    lv_obj_set_style_pad_gap(row, LV_DPX(10), 0);
-    lv_obj_set_style_radius(row, LV_DPX(6), 0);
-    lv_obj_set_style_bg_color(row, BTP_COL_ROW, 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(row, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(row, BTP_COL_BORDER, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_gap(row, BTP_ROW_GAP, 0);
 
     /* A controller shows the controller icon; anything else, the same space. */
     lv_obj_t *icon = lv_label_create(row);
-    lv_obj_set_width(icon, LV_DPX(24));
+    lv_obj_set_width(icon, BTP_ICON_WIDTH);
     lv_obj_set_style_text_font(icon, lv_theme_moonlight_get_iconfont_small(row), 0);
-    lv_obj_set_style_text_color(icon, BTP_COL_TXT, 0);
+    lv_obj_set_style_text_color(icon, lv_color_white(), 0);
     lv_label_set_text_static(icon, gamepad ? MAT_SYMBOL_SPORTS_ESPORTS : "");
 
     lv_obj_t *col = lv_obj_create(row);
@@ -241,12 +279,13 @@ static lv_obj_t *btp_row(const char *name, bool gamepad, const char *line, lv_co
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(col, LV_DPX(2), 0);
+    lv_obj_set_style_pad_gap(col, LV_DPX(1), 0);
     lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
-    btp_text(col, name, BTP_COL_TXT, lv_theme_get_font_normal(col), false);
+    lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
+    btp_text(col, name, lv_color_white(), lv_theme_get_font_normal(col), false);
     btp_text(col, line, line_color, lv_theme_get_font_small(col), false);
 
-    return btp_button(row, bg, fg, button);
+    return btp_chip(row, bg, fg, button);
 }
 
 /* A registered device: whether it is connected, and Forget. ⓘ A record with no
@@ -255,7 +294,7 @@ static lv_obj_t *btp_row(const char *name, bool gamepad, const char *line, lv_co
 static void btp_device_row(int i, const bt_pairing_device_t *dev) {
     const char *name = dev->name[0] != '\0' ? dev->name : locstr("Unnamed device");
     lv_obj_t *forget = btp_row(name, dev->gamepad, dev->connected ? locstr("Connected") : locstr("Not connected"),
-                               dev->connected ? BTP_COL_ON : BTP_COL_SUB, BTP_COL_FORGET, BTP_COL_FORGET_TXT,
+                               dev->connected ? BTP_COL_ON : MENU_PAGE_SUB, BTP_COL_FORGET, BTP_COL_FORGET_TXT,
                                locstr("Forget"));
     lv_obj_add_event_cb(forget, btp_forget_cb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
     snprintf(s_addr[i], sizeof s_addr[i], "%s", dev->addr);
@@ -266,37 +305,11 @@ static void btp_device_row(int i, const bt_pairing_device_t *dev) {
  * 2026-10-29). Once it has paired, it is a registered device with Forget. */
 static void btp_found_row(int i, const bt_pairing_found_t *f) {
     lv_obj_t *pair = btp_row(f->name, f->gamepad, f->pairing ? locstr("Pairing...") : locstr("Found, not paired"),
-                             f->pairing ? BTP_COL_PAIR_TXT : BTP_COL_SUB, BTP_COL_PAIR, BTP_COL_PAIR_TXT,
+                             f->pairing ? BTP_COL_PAIR_TXT : MENU_PAGE_SUB, BTP_COL_PAIR, BTP_COL_PAIR_TXT,
                              locstr("Pair"));
     lv_obj_add_event_cb(pair, btp_pair_cb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
     snprintf(s_found_addr[i], sizeof s_found_addr[i], "%s", f->addr);
     s_pair[i] = pair;
-}
-
-/* ⭐ THE LIST TAKES ITS ROWS' ROOM, and scrolls only when the window would run
- * off the screen: then the window takes its full height and the list what the
- * rest leaves. The Auto Bridge window's answer to its cut-off buttons; a fixed
- * share for the list cut the C1's three rows at two and a half (2026-10-29). */
-static void btp_fit(void) {
-    lv_obj_set_height(s_card, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(s_list, 0);
-    lv_obj_set_height(s_list, LV_SIZE_CONTENT);
-    lv_obj_update_layout(s_card);
-    lv_obj_t *last = lv_obj_get_child(s_card, -1);
-    if (last == NULL) {
-        return;
-    }
-    lv_area_t card_area;
-    lv_area_t last_area;
-    lv_obj_get_coords(s_card, &card_area);
-    lv_obj_get_coords(last, &last_area);
-    const lv_coord_t inner_bottom = card_area.y2 - lv_obj_get_style_pad_bottom(s_card, 0) -
-                                    lv_obj_get_style_border_width(s_card, 0);
-    if (last_area.y2 > inner_bottom) {
-        lv_obj_set_height(s_card, lv_obj_get_style_max_height(s_card, 0));
-        lv_obj_set_height(s_list, 1);
-        lv_obj_set_flex_grow(s_list, 1);
-    }
 }
 
 /* ⭐ WHILE IT SEARCHES THE BUTTON SAYS SO (rhoquinn8217, 2026-10-29): "Searching
@@ -432,7 +445,6 @@ static void btp_refresh(void) {
     } else {
         lv_obj_add_flag(s_full, LV_OBJ_FLAG_HIDDEN);
     }
-    btp_fit();
     const bool can_forget = st.count > 0 && !st.searching;
     lv_obj_set_style_opa(s_all, can_forget ? LV_OPA_COVER : LV_OPA_40, 0);
     if (can_forget) {
@@ -448,9 +460,11 @@ static void btp_refresh(void) {
     for (int i = 0; i < s_found_rows; i++) {
         lv_group_add_obj(s_group, s_pair[i]);
     }
+    /* ⓘ The check box before the two pills since 2026-12-15: it stands over them on
+     * the page. */
+    lv_group_add_obj(s_group, s_auto_row);
     lv_group_add_obj(s_group, s_search);
     lv_group_add_obj(s_group, s_all);
-    lv_group_add_obj(s_group, s_auto_row);
     btp_auto_look();
 
     lv_obj_t *target = NULL;
@@ -482,7 +496,8 @@ static void btp_refresh(void) {
      * greys itself once the list is empty, and a greyed object with the focus
      * takes no key, Back included (lv_indev.c, "!dis"): the arrows, OK and Back
      * all stopped until a pointer clicked something. Search is where the panel
-     * opens; at four devices it greys too (BT_PAIRING_LIMIT), and then the X. */
+     * opens; at four devices it greys too (BT_PAIRING_LIMIT), and then the back
+     * button, where the X was. */
     if (lv_obj_has_state(target, LV_STATE_DISABLED)) {
         target = lv_obj_has_state(s_search, LV_STATE_DISABLED) ? s_close : s_search;
     }
@@ -517,6 +532,11 @@ void bt_panel_close(void) {
     }
     lv_obj_del(s_win);
     s_win = NULL;
+    /* The menu is back as its page closes, where the page stood over it. */
+    if (s_over_stream) {
+        bridge_overlay_menu_aside(false);
+        s_over_stream = false;
+    }
     if (s_group != NULL) {
         lv_group_del(s_group);
         s_group = NULL;
@@ -534,10 +554,11 @@ void bt_panel_open(bool over_stream) {
     memset(s_forget, 0, sizeof s_forget);
     memset(s_pair, 0, sizeof s_pair);
     s_group = lv_group_create();
+    s_over_stream = over_stream;
 
     /* ⓘ On the top layer, so it sits over the dashboard or the overlay without
      * being part of either. Over a stream the backdrop is clear: the picture
-     * stays as it is, and the panel stands where the USB Bridge panel does. */
+     * stays as it is. Over the dashboard it dims what the page is not on. */
     s_win = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_win);
     lv_obj_set_size(s_win, LV_PCT(100), LV_PCT(100));
@@ -547,93 +568,107 @@ void bt_panel_open(bool over_stream) {
     lv_obj_add_flag(s_win, LV_OBJ_FLAG_CLICKABLE);   /* nothing behind it is clicked */
     lv_obj_add_event_cb(s_win, btp_backdrop_cb, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *card = lv_obj_create(s_win);
-    s_card = card;
-    lv_obj_remove_style_all(card);
-    /* ⓘ Wide enough for "DualSense Edge Wireless Controller" beside its Forget
-     * (rhoquinn8217, 2026-10-29: "widen the panel for longer controller names"). */
-    lv_obj_set_width(card, over_stream ? LV_PCT(52) : LV_PCT(62));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(card, over_stream ? LV_PCT(82) : LV_PCT(80), 0);
-    if (over_stream) {
-        lv_obj_align(card, LV_ALIGN_TOP_RIGHT, -LV_DPX(16), LV_DPX(24));
-    } else {
-        lv_obj_center(card);
-    }
-    lv_obj_set_style_bg_color(card, BTP_COL_CARD, 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, LV_DPX(10), 0);
-    lv_obj_set_style_border_width(card, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(card, BTP_COL_BORDER, 0);
-    lv_obj_set_style_pad_all(card, LV_DPX(16), 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(card, LV_DPX(8), 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    /* ⭐⭐ A PAGE OF THE STREAM MENU, SINCE 2026-12-15 (ui/common/menu_page.h), as the
+     * USB Bridge panel is (rhoquinn8217, 2026-12-15, of this panel: "same look"): at
+     * the right edge, as high as the screen, in the menu's colours, with the menu's
+     * pills and button hints, and a round back button before the title where the X
+     * was. ⭐ And the same page on the dashboard, at the same edge (their word the
+     * same day, of two pictures: "Same page as the right").
+     * ⭐ WIDER THAN THE MENU, BY AS MUCH AS A DUALSENSE EDGE'S NAME NEEDS
+     * (btp_row_room has their words and the sum).
+     * ⓘ WHAT IT WAS, FROM 2026-10-29 TO THAT DAY: a box in colours of its own, 52%
+     * of the screen wide at the top right over a stream and 62% in the middle of
+     * the dashboard, as high as its rows up to four fifths of the screen. */
+    lv_obj_t *page = menu_page_create_wide(s_win, btp_row_room(s_win));
+    const lv_font_t *small = lv_theme_get_font_small(page);
 
-    /* Title, and the close corner pinned out of the flow, as the Auto Bridge
-     * window has them. */
-    lv_obj_t *titlerow = lv_obj_create(card);
-    lv_obj_remove_style_all(titlerow);
-    lv_obj_set_size(titlerow, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(titlerow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(titlerow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(titlerow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *title = lv_label_create(titlerow);
-    lv_label_set_text(title, locstr("Bluetooth Devices"));
-    lv_obj_set_style_text_color(title, BTP_COL_TXT, 0);
-    lv_obj_set_style_text_font(title, lv_theme_get_font_large(titlerow), 0);
-
-    s_close = lv_btn_create(titlerow);
-    lv_obj_remove_style_all(s_close);
-    lv_obj_set_size(s_close, LV_DPX(30), LV_DPX(30));
-    lv_obj_set_style_radius(s_close, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_close, BTP_COL_ROW, 0);
-    lv_obj_set_style_bg_opa(s_close, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_close, BTP_COL_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_add_flag(s_close, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_align(s_close, LV_ALIGN_RIGHT_MID, 0, 0);
-    lv_obj_t *xl = lv_label_create(s_close);
-    lv_label_set_text_static(xl, MAT_SYMBOL_CLOSE);
-    lv_obj_set_style_text_font(xl, lv_theme_moonlight_get_iconfont_small(titlerow), 0);
-    lv_obj_set_style_text_color(xl, BTP_COL_TXT, 0);
-    lv_obj_center(xl);
+    /* ⭐ BACK, WHERE THE X WAS, and first in the order the keys walk: Up from the
+     * first row reaches it, Select closes. Circle and Back close as before. */
+    s_close = menu_page_title(page, locstr("Bluetooth Devices"));
     lv_obj_add_event_cb(s_close, btp_close_cb, LV_EVENT_CLICKED, NULL);
     btp_keys(s_close);
 
-    s_count = btp_text(card, "", BTP_COL_SUB, lv_theme_get_font_small(card), false);
+    s_count = btp_text(page, "", MENU_PAGE_SUB, small, false);
 
-    s_list = lv_obj_create(card);
+    /* ⭐ THE LIST TAKES THE ROOM THE PAGE HAS LEFT, AND SCROLLS IN IT, so what is
+     * under it stays at the page's foot however many devices there are.
+     * ⓘ Right only because the page has a height of its own. In the box, sized to
+     * its rows, the list was sized to them too and capped (ctm_panel.c says what a
+     * list that grows does in a box with no room to give: it is drawn into
+     * nothing). */
+    s_list = lv_obj_create(page);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_width(s_list, LV_PCT(100));
-    lv_obj_set_height(s_list, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(s_list, 1);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_gap(s_list, LV_DPX(6), 0);
+    lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
 
-    /* The foot: the Search switch on the left, Forget all on the right
-     * (rhoquinn8217, 2026-10-29: "switch the position of the Forget all and the
-     * Search for controllers button"). */
-    lv_obj_t *foot = lv_obj_create(card);
-    lv_obj_remove_style_all(foot);
-    lv_obj_set_size(foot, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(foot, LV_OBJ_FLAG_SCROLLABLE);
+    s_full = btp_text(page, locstr("4 devices are paired. You can't pair another until you forget one or more."),
+                      MENU_PAGE_SUB, small, true);
+    lv_obj_add_flag(s_full, LV_OBJ_FLAG_HIDDEN);
 
-    s_search = btp_button(foot, BTP_COL_ROW, BTP_COL_TXT, NULL);
-    lv_obj_set_style_border_width(s_search, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(s_search, BTP_COL_BORDER, 0);
+    s_status = btp_text(page, "", MENU_PAGE_SUB, small, true);
+
+    /* ⭐ THE CHECK BOX (rhoquinn8217, 2026-10-29): "Automatically pair
+     * DualSense/DualSense Edge Controllers", on by default. A card with the box,
+     * as the Auto Bridge window's rows are: ⛔ not checkable, its state set by
+     * hand, since a checkable one ticks itself as the selection moves onto it.
+     * ⓘ Over the two pills since 2026-12-15, where it was under them: the pills
+     * are the page's foot, as on the menu's own pages. With the keys on it, it
+     * is a card of the menu's with the focus: a shade lighter, in the ring. */
+    s_auto_row = menu_page_card(page);
+    lv_obj_set_flex_flow(s_auto_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_auto_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(s_auto_row, BTP_ROW_GAP, 0);
+    lv_obj_set_style_border_opa(s_auto_row, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_color(s_auto_row, MENU_PAGE_CARD_FOCUS, LV_STATE_FOCUS_KEY);
+    lv_obj_add_flag(s_auto_row, LV_OBJ_FLAG_CLICKABLE);
+    s_auto_box = lv_checkbox_create(s_auto_row);
+    lv_checkbox_set_text(s_auto_box, "");
+    lv_obj_clear_flag(s_auto_box, LV_OBJ_FLAG_CHECKABLE);
+    lv_obj_clear_flag(s_auto_box, LV_OBJ_FLAG_CLICKABLE);
+    /* ⓘ Out of every group: a check box joins the screen's default one as it is
+     * made, and over the overlay that drew its focus ring (2026-10-29, the C1).
+     * The row is what the keys reach. */
+    lv_group_remove_obj(s_auto_box);
+    lv_obj_set_style_bg_color(s_auto_box, lv_palette_main(LV_PALETTE_PURPLE), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_border_color(s_auto_box, MENU_PAGE_SUB, LV_PART_INDICATOR);
+    lv_obj_t *auto_text = lv_label_create(s_auto_row);
+    lv_label_set_text(auto_text, locstr("Automatically pair DualSense/DualSense Edge Controllers"));
+    lv_label_set_long_mode(auto_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(auto_text, 1);
+    lv_obj_set_flex_grow(auto_text, 1);
+    lv_obj_set_style_text_font(auto_text, small, 0);
+    lv_obj_add_event_cb(s_auto_row, btp_auto_cb, LV_EVENT_CLICKED, NULL);
+    btp_keys(s_auto_row);
+
+    /* ⭐ Over a stream, the note (rhoquinn8217, 2026-10-29), on a line of its own
+     * over the pills since 2026-12-15, where it stood between the two buttons.
+     * Nothing is bridged on the dashboard, so nothing stands there. */
+    if (over_stream) {
+        btp_text(page, locstr("Forgetting a bridged device releases it."), MENU_PAGE_SUB, small, true);
+    }
+
+    /* The foot: two pills of the menu's, the Search switch on the left and Forget
+     * all on the right (rhoquinn8217, 2026-10-29: "switch the position of the
+     * Forget all and the Search for controllers button"). Search in the grey of
+     * the menu's Disconnect, Forget all in the red of its Quit game.
+     * ⓘ "Search" on the dashboard too since 2026-12-15, where it read "Search
+     * for devices": one page in both places, and half a row for the words and
+     * the switch. */
+    lv_obj_t *pills = menu_page_pill_row(page);
+    s_search_idle = locstr("Search");
+    s_search = menu_page_pill(pills, s_search_idle, MENU_PAGE_GREY);
+    s_search_label = lv_obj_get_child(s_search, 0);
     lv_obj_set_flex_flow(s_search, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_search, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_gap(s_search, LV_DPX(10), 0);
-    s_search_idle = over_stream ? locstr("Search") : locstr("Search for devices");
-    s_search_label = lv_label_create(s_search);
-    lv_label_set_text(s_search_label, s_search_idle);
+    lv_obj_set_flex_align(s_search, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(s_search, BTP_ROW_GAP, 0);
     /* ⓘ Drawn by hand, a track and a knob: this LVGL is built without its switch
      * widget. ⛔ Not clickable: its state is set from the search's, as the Auto
      * Bridge window's boxes are (a checkable one ticked itself as the selection
-     * moved onto it). Green when on, so it still reads on the blue of a
-     * selected button. */
+     * moved onto it). Green when on. */
     s_switch = lv_obj_create(s_search);
     lv_obj_remove_style_all(s_switch);
     lv_obj_set_size(s_switch, LV_DPX(40), LV_DPX(22));
@@ -651,67 +686,24 @@ void bt_panel_open(bool over_stream) {
     lv_obj_clear_flag(s_knob, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(s_knob, LV_ALIGN_LEFT_MID, LV_DPX(3), 0);
     lv_obj_add_event_cb(s_search, btp_search_cb, LV_EVENT_CLICKED, NULL);
+    btp_keys(s_search);
 
-    /* ⭐ Over a stream, the note stands between the two buttons (rhoquinn8217,
-     * 2026-10-29). Nothing is bridged on the dashboard, so nothing stands there. */
-    if (over_stream) {
-        lv_obj_t *note = lv_label_create(foot);
-        lv_label_set_text(note, locstr("Forgetting a bridged device releases it."));
-        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(note, 1);
-        lv_obj_set_flex_grow(note, 1);
-        lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_text_color(note, BTP_COL_SUB, 0);
-        lv_obj_set_style_text_font(note, lv_theme_get_font_small(foot), 0);
-        lv_obj_set_style_pad_hor(note, LV_DPX(8), 0);
-    }
-
-    s_all = btp_button(foot, BTP_COL_ALL, BTP_COL_TXT, locstr("Forget all"));
+    s_all = menu_page_pill(pills, locstr("Forget all"), MENU_PAGE_RED);
     lv_obj_add_event_cb(s_all, btp_forget_all_cb, LV_EVENT_CLICKED, NULL);
+    btp_keys(s_all);
 
-    s_full = btp_text(card, locstr("4 devices are paired. You can't pair another until you forget one or more."),
-                      BTP_COL_SUB, lv_theme_get_font_small(card), true);
-    lv_obj_add_flag(s_full, LV_OBJ_FLAG_HIDDEN);
+    /* What the buttons do, at the foot as on the menu's own pages: Select presses
+     * what the ring is on, Back closes the page. */
+    menu_page_hints(page);
 
-    s_status = btp_text(card, "", BTP_COL_SUB, lv_theme_get_font_small(card), true);
-
-    /* ⭐ THE CHECK BOX AT THE FOOT (rhoquinn8217, 2026-10-29): "Automatically pair
-     * DualSense/DualSense Edge Controllers", on by default. A row with the box,
-     * as the Auto Bridge window's are: ⛔ not checkable, its state set by hand,
-     * since a checkable one ticks itself as the selection moves onto it. */
-    s_auto_row = lv_obj_create(card);
-    lv_obj_remove_style_all(s_auto_row);
-    lv_obj_set_size(s_auto_row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_auto_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_auto_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(s_auto_row, LV_DPX(8), 0);
-    lv_obj_set_style_pad_gap(s_auto_row, LV_DPX(8), 0);
-    lv_obj_set_style_radius(s_auto_row, LV_DPX(6), 0);
-    lv_obj_set_style_bg_color(s_auto_row, BTP_COL_ROW, 0);
-    lv_obj_set_style_bg_opa(s_auto_row, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_auto_row, BTP_COL_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(s_auto_row, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(s_auto_row, BTP_COL_BORDER, 0);
-    lv_obj_clear_flag(s_auto_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_auto_row, LV_OBJ_FLAG_CLICKABLE);
-    s_auto_box = lv_checkbox_create(s_auto_row);
-    lv_checkbox_set_text(s_auto_box, "");
-    lv_obj_clear_flag(s_auto_box, LV_OBJ_FLAG_CHECKABLE);
-    lv_obj_clear_flag(s_auto_box, LV_OBJ_FLAG_CLICKABLE);
-    /* ⓘ Out of every group: a check box joins the screen's default one as it is
-     * made, and over the overlay that drew its focus ring (2026-10-29, the C1).
-     * The row is what the keys reach. */
-    lv_group_remove_obj(s_auto_box);
-    lv_obj_set_style_bg_color(s_auto_box, lv_palette_main(LV_PALETTE_PURPLE), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_border_color(s_auto_box, BTP_COL_SUB, LV_PART_INDICATOR);
-    lv_obj_t *auto_text = lv_label_create(s_auto_row);
-    lv_label_set_text(auto_text, locstr("Automatically pair DualSense/DualSense Edge Controllers"));
-    lv_label_set_long_mode(auto_text, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(auto_text, 1);
-    lv_obj_set_flex_grow(auto_text, 1);
-    lv_obj_set_style_text_color(auto_text, BTP_COL_TXT, 0);
-    lv_obj_add_event_cb(s_auto_row, btp_auto_cb, LV_EVENT_CLICKED, NULL);
-    btp_keys(s_auto_row);
+    /* ⭐ THE MENU STEPS ASIDE UNDER THE PAGE, as it does under the USB Bridge page
+     * (ctm_panel.c, ctm_menu_aside): the page is a tenth see-through and wider
+     * than the menu, and the menu's cards showed through it. ⓘ Still open behind
+     * it (rhoquinn8217, 2026-10-29: "keep it open"), so a bridged controller's
+     * presses stay out of the game, and back as the page closes. */
+    if (over_stream) {
+        bridge_overlay_menu_aside(true);
+    }
 
     /* ⛔⛔ A MODAL GROUP, pushed, as the Auto Bridge window's is: the stack is
      * what decides where the keys go, over the dashboard and over the overlay. */
@@ -721,7 +713,7 @@ void bt_panel_open(bool over_stream) {
     /* ⛔ OPENS ON SEARCH, never on a Forget (2026-10-29, the C1): over the
      * overlay it opened on the second row's Forget, one Enter from forgetting a
      * controller. Forget all is one step away. At four devices Search is
-     * greyed, and it opens on the X. */
+     * greyed, and it opens on the back button. */
     lv_group_focus_obj(lv_obj_has_state(s_search, LV_STATE_DISABLED) ? s_close : s_search);
     bt_pairing_refresh();
 }

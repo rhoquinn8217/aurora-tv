@@ -6,11 +6,15 @@
  * ⭐ WHERE IT OPENS (rhoquinn8217, 2026-10-29, the picture they said "build" to):
  *   - the dashboard: a button in the top bar, after Stream actions and before
  *     Add, Help, Settings and Close, drawn as a Bluetooth mark since
- *     2026-10-29; the panel in the middle;
+ *     2026-10-29;
  *   - the streaming overlay: a button in the overlay's row, after DS5-USBIP, drawn
- *     as the same mark since 2026-10-30; the panel on the right, where the USB
- *     Bridge panel opens, with the overlay left open behind it, so a bridged
- *     controller's presses stay out of the game.
+ *     as the same mark since 2026-10-30, with the overlay left open behind the
+ *     panel, so a bridged controller's presses stay out of the game.
+ * ⭐ WHAT IT IS, SINCE 2026-12-15: a page in the look of the stream menu
+ * (ui/common/menu_page.h), at the right edge of the screen in both places, as wide
+ * as a DualSense Edge's name needs beside its Forget and never narrower than the
+ * menu; a longer name ends in "...". Until then a box in colours of its own, in the
+ * middle of the dashboard and at the top right over a stream.
  * ⓘ Closing the panel turns the search off. */
 
 #pragma once
@@ -28,7 +32,8 @@ void bt_panel_topbar_button(launcher_fragment_t *launcher, lv_obj_t *topbar);
  * `points` is six points the line goes on reading, so it must outlive the mark. */
 lv_obj_t *bt_panel_mark(lv_obj_t *parent, lv_point_t *points, lv_coord_t box, lv_color_t colour);
 
-/* Open the panel: in the middle of the screen, or on the right over a stream.
+/* Open the panel, at the right edge: over the dimmed dashboard, or over a stream
+ * with the picture left as it is and the stream menu put aside under it.
  * Nothing happens if it is open already. */
 void bt_panel_open(bool over_stream);
 
