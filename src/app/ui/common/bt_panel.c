@@ -581,6 +581,13 @@ void bt_panel_open(bool over_stream) {
      * the dashboard, as high as its rows up to four fifths of the screen. */
     lv_obj_t *page = menu_page_create_wide(s_win, btp_row_room(s_win));
     const lv_font_t *small = lv_theme_get_font_small(page);
+    /* ⓘ Solid over the dashboard. The menu's page is a tenth see-through for the
+     * game's sake; of the dashboard that tenth was its top bar's icons behind the
+     * title and its own button hints behind the page's, on the same line (the lab's
+     * monitor, 2026-12-15). */
+    if (!over_stream) {
+        lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
+    }
 
     /* ⭐ BACK, WHERE THE X WAS, and first in the order the keys walk: Up from the
      * first row reaches it, Select closes. Circle and Back close as before. */
