@@ -1134,6 +1134,29 @@ in_order "the compact switch is white while Compact stats is on" \
 need "... as upstream draws a mark of the panel white while it is on" \
      src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);"
 
+# --- The Shortcuts page's back button (rhoquinn8217, 2026-12-16) ---
+# "shortcuts should have a back button like the bluetooth panel". A line of ours in
+# upstream's view, once its page's title is made: the title moves into a row behind this
+# fork's round back button (src/app/ui/streaming/bridge_overlay.c,
+# bridge_overlay_shortcuts_back). Taking upstream's line back compiles, and the page has
+# no back button again. It rests on the lines of upstream's below.
+in_order "the Shortcuts page has a back button before its title" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
+     "lv_label_set_text(sc_title, locstr(\"Shortcuts\"));" "bridge_overlay_shortcuts_back(controller, sc_title);"
+in_order "... which closes the page by upstream's own Cancel on its screen" \
+     src/app/ui/streaming/streaming.controller.c "static void on_cancel_key(lv_event_t *event) {" \
+     "} else if (shortcuts_page_shown(controller)) {" "shortcuts_page_close(controller);"
+need "... joins the page's group as the card is clicked, before upstream opens the page" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);"
+need "... and L1 opens the page by the same click" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->shortcuts_btn, LV_EVENT_CLICKED, NULL);"
+in_order "... stays first in the group, which upstream empties of its rows before each filling" \
+     src/app/ui/streaming/streaming.controller.c "static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index) {" \
+     "lv_obj_clean(list);" "shortcut_row_bind(btn, controller, (int) i, -1);"
+in_order "... and Up from the first row reaches it" \
+     src/app/ui/streaming/streaming.controller.c "static void shortcut_row_key(lv_event_t *e) {" \
+     "case LV_KEY_UP:" "lv_group_focus_prev(group);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

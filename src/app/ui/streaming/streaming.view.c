@@ -153,6 +153,7 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_t *sc_title = lv_label_create(sc_page);
     lv_obj_set_style_text_font(sc_title, lv_theme_get_font_large(sc_page), 0);
     lv_label_set_text(sc_title, locstr("Shortcuts"));
+    bridge_overlay_shortcuts_back(controller, sc_title);   /* This fork: a back button before the title, as on this fork's pages. Why: ctmbridge/NOTES.md, "The Shortcuts page's back button". */
 
     lv_obj_t *sc_list = lv_obj_create(sc_page);
     lv_obj_remove_style_all(sc_list);

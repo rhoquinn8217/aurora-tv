@@ -84,6 +84,15 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
  * is, and white as the pin is. For upstream's switch, just made. */
 void bridge_overlay_stats_switch(lv_obj_t *button);
 
+/* ⭐ THE SHORTCUTS PAGE'S BACK BUTTON (rhoquinn8217, 2026-12-16: "shortcuts should have a back
+ * button like the bluetooth panel"): the round button this fork's pages have before their
+ * title (ui/common/menu_page.h), before upstream's `title` on its Shortcuts page. A click does
+ * what Circle does there, closing the page, and so do Circle and L1 while it has the focus.
+ * It is reached by the arrows as on this fork's pages: Up from the first row, Down back to
+ * it. Upstream's rows, its L1 and its hints are as they were. Called by upstream's view,
+ * once its page's title is made (ctmbridge/NOTES.md, "The Shortcuts page's back button"). */
+void bridge_overlay_shortcuts_back(streaming_controller_t *controller, lv_obj_t *title);
+
 /* The stream menu steps aside for a page that stands where it does, and is back as
  * that page closes: the page is a tenth see-through, and the menu's cards showed
  * through it. Only the menu's dock: the overlay it stands on stays, and with it the

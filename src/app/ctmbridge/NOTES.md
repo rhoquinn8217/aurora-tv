@@ -610,3 +610,35 @@ the stats are the bar while playing.
 Taking upstream's line back compiles: the switch is grey whatever the setting.
 
 **Merge guard:** "the compact switch is white while Compact stats is on".
+
+## The Shortcuts page's back button
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_scene_create()`, one
+line once the Shortcuts page's title is made.
+
+Since v1.4.0 upstream's stream menu has a page of shortcuts, opened by its Shortcuts
+card or L1: its title, a list of rows, and its button hints at the foot. Circle or
+L1 closes it. This fork's pages of the menu, USB Bridge and Bluetooth Devices, have a
+round back button before their title, which a click or the arrows reach
+(`ui/common/menu_page.h`).
+
+rhoquinn8217, 2026-12-16: "shortcuts should have a back button like the bluetooth
+panel". So the line hands upstream's title to `bridge_overlay_shortcuts_back()`
+(`ui/streaming/bridge_overlay.c`): a row takes the title's place, this fork's back
+button first, then the title as upstream made it. A click on the button does what
+Circle does on the page, upstream's own Cancel on its screen, which closes the page
+(`on_cancel_key`); Circle and L1 do the same while it has the focus. The arrows reach
+it as on this fork's pages: Up from the first row, where upstream's rows go up their
+group, and Down from it to the first row.
+
+The page's focus group is upstream's own, made after the menu and filled with the
+rows each time the page opens. The button joins it as the Shortcuts card is clicked
+(L1 clicks the card too), before upstream's own handler opens the page, so it is
+first in the group. Upstream empties the group of its rows before each filling, so it
+stays first. No line of ours is in upstream's controller for any of this.
+
+Taking upstream's line back compiles: the page has no back button again, and Circle
+and L1 still close it.
+
+**Merge guard:** "the Shortcuts page has a back button before its title" and the
+rules after it.

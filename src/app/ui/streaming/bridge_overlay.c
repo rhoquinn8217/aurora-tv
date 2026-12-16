@@ -17,6 +17,8 @@
 #include "bridge_prompt.h"
 #include "desktop_mode.h"
 #include "ui/common/bt_panel.h"
+#include "ui/common/button_hint.h"
+#include "ui/common/menu_page.h"
 #include "ui/common/pad_hint.h"
 
 /* ⭐ THE LOOK OF UPSTREAM'S CARDS, COPIED (its dock_card, dock_focus_style and
@@ -609,6 +611,83 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
 void bridge_overlay_stats_switch(lv_obj_t *button) {
     if (button != NULL && app_configuration->show_stats_compact) {
         lv_obj_add_state(button, LV_STATE_CHECKED);
+    }
+}
+
+/* The Shortcuts page's back button, while its page exists. */
+static lv_obj_t *s_shortcuts_back = NULL;
+
+/* What Circle does on the page: upstream's own Cancel on its screen, which closes the page
+ * (on_cancel_key), as the DS5-USBIP card closes the menu. */
+static void shortcuts_back_close(streaming_controller_t *controller) {
+    lv_event_send(controller->base.obj, LV_EVENT_CANCEL, NULL);
+}
+
+static void shortcuts_back_clicked(lv_event_t *event) {
+    shortcuts_back_close(lv_event_get_user_data(event));
+}
+
+static void shortcuts_back_cancel(lv_event_t *event) {
+    shortcuts_back_close(lv_event_get_user_data(event));
+}
+
+/* As upstream's rows take their keys (shortcut_row_key): Down to the next in the group, the
+ * first row; L1, the button that opened the page, closes it. Up has nothing above. */
+static void shortcuts_back_key(lv_event_t *event) {
+    streaming_controller_t *controller = lv_event_get_user_data(event);
+    lv_group_t *group = controller->shortcuts_group;
+    switch (lv_event_get_key(event)) {
+        case LV_KEY_DOWN: {
+            if (group == NULL) {
+                return;
+            }
+            lv_group_focus_next(group);
+            lv_obj_t *focused = lv_group_get_focused(group);
+            if (focused != NULL) {
+                lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
+                lv_obj_scroll_to_view(focused, LV_ANIM_ON);
+            }
+            return;
+        }
+        case UI_KEY_LB:
+            shortcuts_back_close(controller);
+            return;
+        default:
+            return;
+    }
+}
+
+static void shortcuts_back_deleted(lv_event_t *event) {
+    (void) event;
+    s_shortcuts_back = NULL;
+}
+
+/* The page's group is upstream's, made after the menu (on_view_created) and filled with the
+ * page's rows as it opens, each time after emptying it of the last ones (shortcuts_rebuild).
+ * The button joins it as the Shortcuts card is pressed, before upstream opens the page: so
+ * it is first in the group, before every row, at every opening. */
+static void shortcuts_opening(lv_event_t *event) {
+    streaming_controller_t *controller = lv_event_get_user_data(event);
+    if (s_shortcuts_back == NULL || controller->shortcuts_group == NULL ||
+        lv_obj_get_group(s_shortcuts_back) == controller->shortcuts_group) {
+        return;
+    }
+    lv_group_add_obj(controller->shortcuts_group, s_shortcuts_back);
+}
+
+void bridge_overlay_shortcuts_back(streaming_controller_t *controller, lv_obj_t *title) {
+    lv_obj_t *back = menu_page_back_before(title);
+    /* Its keys and its Cancel stay on it, as on upstream's rows: the page passes events up
+     * to the menu, whose Cancel would then close the menu after the page. */
+    lv_obj_clear_flag(back, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_add_event_cb(back, shortcuts_back_clicked, LV_EVENT_CLICKED, controller);
+    lv_obj_add_event_cb(back, shortcuts_back_cancel, LV_EVENT_CANCEL, controller);
+    lv_obj_add_event_cb(back, shortcuts_back_key, LV_EVENT_KEY, controller);
+    lv_obj_add_event_cb(back, shortcuts_back_deleted, LV_EVENT_DELETE, NULL);
+    s_shortcuts_back = back;
+    /* ⓘ Ours on the card before upstream's own (on_view_created), so it runs first. */
+    if (controller->shortcuts_btn != NULL) {
+        lv_obj_add_event_cb(controller->shortcuts_btn, shortcuts_opening, LV_EVENT_CLICKED, controller);
     }
 }
 

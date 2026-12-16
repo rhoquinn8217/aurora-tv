@@ -71,6 +71,12 @@ lv_obj_t *menu_page_button(lv_obj_t *parent);
  * button, in no focus group and with no event: both are the caller's. */
 lv_obj_t *menu_page_title(lv_obj_t *page, const char *title);
 
+/* The same round button before a title already on a page, upstream's on its Shortcuts
+ * page (rhoquinn8217, 2026-12-16: "shortcuts should have a back button like the bluetooth
+ * panel"): a row takes the title's place, the button first, then the title, which keeps
+ * its own words and look. Returns the button, as menu_page_title does. */
+lv_obj_t *menu_page_back_before(lv_obj_t *title);
+
 /* The menu's ring round what has the focus by the keys, on a button of the page's. */
 void menu_page_ring(lv_obj_t *button);
 

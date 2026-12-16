@@ -125,13 +125,17 @@ lv_obj_t *menu_page_card(lv_obj_t *parent) {
     return card;
 }
 
-lv_obj_t *menu_page_title(lv_obj_t *page, const char *title) {
+/* The row a page's title stands in: the back button, then the title's words. */
+static lv_obj_t *title_row_create(lv_obj_t *page) {
     lv_obj_t *row = row_create(page);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(row, LV_DPX(10), 0);
+    return row;
+}
 
-    /* Round, in a card's colours, and the mark in the icon font: the text fonts have
-     * no such mark. */
+/* Round, in a card's colours, and the mark in the icon font: the text fonts have no such
+ * mark. */
+static lv_obj_t *back_create(lv_obj_t *row) {
     lv_obj_t *back = button_create(row);
     lv_obj_set_size(back, BACK_SIZE, BACK_SIZE);
     lv_obj_set_style_radius(back, LV_RADIUS_CIRCLE, 0);
@@ -145,12 +149,27 @@ lv_obj_t *menu_page_title(lv_obj_t *page, const char *title) {
     lv_label_set_text_static(mark, MAT_SYMBOL_KEYBOARD_ARROW_LEFT);
     lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_center(mark);
+    return back;
+}
+
+lv_obj_t *menu_page_title(lv_obj_t *page, const char *title) {
+    lv_obj_t *row = title_row_create(page);
+    lv_obj_t *back = back_create(row);
 
     lv_obj_t *words = lv_label_create(row);
     lv_obj_set_flex_grow(words, 1);
     lv_obj_set_style_text_font(words, lv_theme_get_font_large(row), 0);
     lv_label_set_long_mode(words, LV_LABEL_LONG_DOT);
     lv_label_set_text(words, title);
+    return back;
+}
+
+lv_obj_t *menu_page_back_before(lv_obj_t *title) {
+    lv_obj_t *row = title_row_create(lv_obj_get_parent(title));
+    lv_obj_move_to_index(row, (int32_t) lv_obj_get_index(title));
+    lv_obj_t *back = back_create(row);
+    lv_obj_set_parent(title, row);
+    lv_obj_set_flex_grow(title, 1);
     return back;
 }
 
