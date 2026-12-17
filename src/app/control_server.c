@@ -46,6 +46,7 @@
 #include "input/bridge_override.h"
 #include "input/bridge_keyboard.h"
 #include "input/tv_cursor.h"
+#include "input/host_pointer.h"
 #include "input/mouse_seen.h"
 #include "input/webos_popup.h"
 #include "input/bt_pairing.h"
@@ -172,6 +173,7 @@ static void cmd_help(control_job_t *job)
                "cursor align            open the bar that aligns the TV cursor, as Ctrl+Alt+Shift+A does\n"
                "cursor sharp|regular    the drop or webOS's own pointer, and saved, as Ctrl+Alt+Shift+C does\n"
                "cursor warp|nudge <x> <y>, cursor where  a test: webOS's pointer to a point, or moved as a mouse; where SDL has it\n"
+               "cursor host <dx> <dy> <buttons> [<wheel>]  a test: a message as DS5-USBIP's \"Use TV cursor\" sends it\n"
                "shot [name]             the app's own screen (never the stream's picture) to logs/, as a .bmp\n"
                "crash                   the crash recorder: armed or not, and where its record goes\n"
                "crash test|thread       crash the app on purpose, on its own loop or on a thread, to prove it\n"
@@ -587,6 +589,24 @@ static void cmd_cursor(control_job_t *job, const char *args)
         reply(job, "OK SDL's mouse %d,%d in the window, %d,%d global\n", px, py, gx, gy);
         return;
     }
+    /* ⭐ A TEST of a bridged device's mouse binding on the TV cursor (input/host_pointer.h):
+     * one message as DS5-USBIP sends it, the buttons as every one held now (1 left, 2 right,
+     * 4 middle), handed on at the loop's next pass. A click is a press and then a release. */
+    if (strncasecmp(args, "host ", 5) == 0) {
+        int dx = 0, dy = 0, wheel = 0;
+        unsigned buttons = 0;
+        if (sscanf(args + 5, "%d %d %u %d", &dx, &dy, &buttons, &wheel) < 3) {
+            reply(job, "ERR usage: cursor host <dx> <dy> <buttons> [<wheel>], the host's pixels, buttons 1 left 2 right 4 middle\n");
+            return;
+        }
+        if (!host_pointer_inject(dx, dy, buttons, wheel)) {
+            reply(job, "ERR not taken: no room for it, or not on webOS\n");
+            return;
+        }
+        reply(job, "OK queued %d,%d buttons %u wheel %d: handed on at the loop's next pass (`cursor` for the counts)\n",
+              dx, dy, buttons, wheel);
+        return;
+    }
     if (strcasecmp(args, "align") == 0) {
         cursor_align_request();
         reply(job, "OK the align bar is asked for: it opens on the interface's next pass, or says why not\n");
@@ -618,7 +638,10 @@ static void cmd_cursor(control_job_t *job, const char *args)
     }
     char line[224];
     tv_cursor_describe(line, sizeof line);
-    reply(job, "OK %s\n", line);
+    /* ⓘ And what DS5-USBIP's "Use TV cursor" has sent (input/host_pointer.h). */
+    char host[96];
+    host_pointer_describe(host, sizeof host);
+    reply(job, "OK %s %s\n", line, host);
 }
 
 static void cmd_shot(control_job_t *job, const char *args)

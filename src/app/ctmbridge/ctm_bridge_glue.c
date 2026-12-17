@@ -152,6 +152,18 @@ void bridge_set_pointer_used_request(void (*cb)(void))
     controller_set_pointer_used_cb(cb);
 }
 
+/* ⭐ A device's mouse binding on the TV cursor (rhoquinn8217, 2026-12-17): the
+ * core's ctm_controller.h says what each is. */
+void bridge_set_tv_cursor(bool on)
+{
+    ctm_controller_set_tv_cursor(on ? 1 : 0);
+}
+
+void bridge_set_host_pointer_request(void (*cb)(const void *key, int dx, int dy, unsigned buttons, int wheel))
+{
+    controller_set_host_pointer_cb(cb);
+}
+
 static void ctm_glue_ensure_core(void)
 {
     if (s_core_up) {
