@@ -341,11 +341,15 @@ static bool webos_pointer_left_here(void) {
 
 /* In a stream: is a controller's pointer up, Aurora's own or webOS's it moved?
  * ⭐ webOS's stays up while it rests where the controller left it on Aurora's button,
- * as the cursor above does (touchpad_pointer_tick keeps it awake there). It went 4
- * seconds after its last movement wherever it was, so a click on Aurora's button
- * after a pause went to the PC (rhoquinn8217, 2026-12-17: "DualSense touchpad as mouse
- * using the the TV cursor does not click the stat full/compact and pin buttons like the
- * mouse does"; the header says why a click there is Aurora's). */
+ * as a mouse's does there: a mouse's click on Aurora's button is Aurora's whether
+ * webOS still shows its pointer or not (ui/streaming/lock_numpad.h). It went 4 seconds
+ * after its last movement wherever it was, so a click on Aurora's button after a pause
+ * went to the PC (rhoquinn8217, 2026-12-17: "DualSense touchpad as mouse using the the
+ * TV cursor does not click the stat full/compact and pin buttons like the mouse does";
+ * the header says why a click there is Aurora's).
+ * ⛔ Not kept showing there: webOS hides it 5 seconds after the last movement, as it
+ * hides a mouse's. Kept awake, a pointer parked in a corner over the stats' pin would
+ * never go, and webOS would be told a mouse moved every second for as long as it rests. */
 static bool stream_pointer_up(void) {
     if (s_stream_shown) {
         return true;
@@ -650,18 +654,6 @@ void touchpad_pointer_tick(struct app_input_t *input, bool ui_has_input) {
         /* The last place webOS's pointer is to go, sent once its turn comes. */
         if (!ui_has_input) {
             warp_send(SDL_GetTicks());
-        }
-        /* ⭐ And webOS's pointer left on Aurora's button stays showing, as the cursor
-         * above does: a click there is Aurora's (stream_pointer_up), never the PC's unseen.
-         * webOS hides it after 5 seconds without a mouse moving, so it is woken once a
-         * second (mouse_seen_wake: a pixel and back). */
-        if (!ui_has_input && !s_stream_shown && s_warp_used_at != 0 && tv_cursor_mode_on()) {
-            const Uint32 now = SDL_GetTicks();
-            if ((Sint32) (now - s_warp_used_at) >= HIDE_AFTER_MS && (Sint32) (now - s_warp_woken_at) >= WARP_WAKE_MS &&
-                webos_pointer_left_here() && stream_on_auroras_button()) {
-                s_warp_woken_at = now;
-                mouse_seen_wake();
-            }
         }
         return;
     }

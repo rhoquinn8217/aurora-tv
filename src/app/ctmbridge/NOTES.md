@@ -795,8 +795,10 @@ does." The switch was not in the list, so a touchpad's click on it went to the P
 and a mouse's to both; now it is in the list too. And when a mouse has moved webOS's own
 pointer since the app started, the touchpad moves that pointer, which counted as "up"
 for only 4 seconds after its last movement: a click on the pin after a pause went to
-the PC. Now it stays up, and awake, while it rests on Aurora's button where the
-controller left it, as Aurora's own cursor already did.
+the PC. Now a click there stays Aurora's while the pointer rests on Aurora's button
+where the controller left it, as a mouse's click there does. webOS still hides the
+pointer 5 seconds after its last movement, as it hides a mouse's: kept showing, a
+pointer parked in a corner over the pin would never go.
 
 Taking either function back compiles: that button's clicks reach the PC behind it again.
 
