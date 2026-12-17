@@ -83,6 +83,9 @@ bool streaming_soft_keyboard_shown();
  * on it is Aurora's alone (ui/streaming/lock_numpad.h, lock_numpad_button_at). */
 lv_obj_t *streaming_stats_pin_shown();
 
+/* This fork: and the compact switch beside that pin, the same way. */
+lv_obj_t *streaming_stats_compact_shown();
+
 bool streaming_stats_shown();
 
 bool streaming_refresh_stats();

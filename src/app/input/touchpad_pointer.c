@@ -17,6 +17,7 @@
 #include "ui/root.h"
 #include "ui/ui_input.h"
 #include "ui/streaming/lock_numpad.h"    /* the lock list's Close and its question, which a click in a stream can reach */
+#include "ui/streaming/bridge_overlay.h" /* where the stats panel is, for the log of a click on it that went to the PC */
 #if defined(TARGET_WEBOS)
 #include "ctm_bridge_gesture.h"           /* which of SDL's pads is bridged */
 #include "ctmbridge/ctm_bridge_glue.h"    /* the bridged devices' nodes and touches */
@@ -327,14 +328,64 @@ static bool stream_on_auroras_button(void) {
     return lock_numpad_button_at((lv_coord_t) s_px, (lv_coord_t) s_py);
 }
 
-/* In a stream: is a controller's pointer up, Aurora's own or webOS's it moved? */
+/* Is webOS's pointer still where the last warp of ours put it, give or take the pixel
+ * a wake moves it: no mouse has moved it since? */
+static bool webos_pointer_left_here(void) {
+    if (s_warp_sent_x < 0) {
+        return false;
+    }
+    int mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    return abs(mx - s_warp_sent_x) <= 2 && abs(my - s_warp_sent_y) <= 2;
+}
+
+/* In a stream: is a controller's pointer up, Aurora's own or webOS's it moved?
+ * ⭐ webOS's stays up while it rests where the controller left it on Aurora's button,
+ * as the cursor above does (touchpad_pointer_tick keeps it awake there). It went 4
+ * seconds after its last movement wherever it was, so a click on Aurora's button
+ * after a pause went to the PC (rhoquinn8217, 2026-12-17: "DualSense touchpad as mouse
+ * using the the TV cursor does not click the stat full/compact and pin buttons like the
+ * mouse does"; the header says why a click there is Aurora's). */
 static bool stream_pointer_up(void) {
-    return s_stream_shown || (s_warp_used_at != 0 && (Sint32) (SDL_GetTicks() - s_warp_used_at) < HIDE_AFTER_MS);
+    if (s_stream_shown) {
+        return true;
+    }
+    if (s_warp_used_at == 0) {
+        return false;
+    }
+    if ((Sint32) (SDL_GetTicks() - s_warp_used_at) < HIDE_AFTER_MS) {
+        return true;
+    }
+    return webos_pointer_left_here() && stream_on_auroras_button();
 }
 
 /* A click in a stream is Aurora's: the cursor above up, on Aurora's button. */
 static bool stream_click_is_auroras(void) {
     return !s_active && stream_pointer_up() && s_indev != NULL && tv_cursor_mode_on() && stream_on_auroras_button();
+}
+
+/* ⓘ A left click of a controller's that went to the PC while its point was on the stats
+ * panel or on Aurora's button, in the log with why, so a report can be read off it: the
+ * B4's three touchpad clicks on the stats panel on 2026-12-17 left no trace at all. Only
+ * with the TV cursor on and once a controller has moved it: the point is the pointer's. */
+static void stream_click_note(const char *what) {
+    if (!tv_cursor_mode_on() || (s_warp_used_at == 0 && !s_stream_shown)) {
+        return;
+    }
+    const bool on_button = stream_on_auroras_button();
+    lv_area_t stats = {0};
+    const bool stats_up = bridge_overlay_stats_area(&stats);
+    const bool on_stats = stats_up && s_px >= stats.x1 && s_px <= stats.x2 && s_py >= stats.y1 && s_py <= stats.y2;
+    if (!on_button && !on_stats) {
+        return;
+    }
+    int mx = -1, my = -1;
+    SDL_GetMouseState(&mx, &my);
+    tp_log("stream: a %s at %d,%d went to the host: %s (the stats %d,%d-%d,%d), the pointer %s, moved %d ms ago, "
+           "webOS's at %d,%d, sent to %d,%d",
+           what, (int) s_px, (int) s_py, on_button ? "on Aurora's button" : "on the stats panel, on none of its buttons",
+           (int) stats.x1, (int) stats.y1, (int) stats.x2, (int) stats.y2, stream_pointer_up() ? "up" : "not up",
+           s_warp_used_at != 0 ? (int) (SDL_GetTicks() - s_warp_used_at) : -1, mx, my, s_warp_sent_x, s_warp_sent_y);
 }
 
 /* Was webOS's pointer put here by a warp of ours, give or take the pixel a wake
@@ -600,6 +651,18 @@ void touchpad_pointer_tick(struct app_input_t *input, bool ui_has_input) {
         if (!ui_has_input) {
             warp_send(SDL_GetTicks());
         }
+        /* ⭐ And webOS's pointer left on Aurora's button stays showing, as the cursor
+         * above does: a click there is Aurora's (stream_pointer_up), never the PC's unseen.
+         * webOS hides it after 5 seconds without a mouse moving, so it is woken once a
+         * second (mouse_seen_wake: a pixel and back). */
+        if (!ui_has_input && !s_stream_shown && s_warp_used_at != 0 && tv_cursor_mode_on()) {
+            const Uint32 now = SDL_GetTicks();
+            if ((Sint32) (now - s_warp_used_at) >= HIDE_AFTER_MS && (Sint32) (now - s_warp_woken_at) >= WARP_WAKE_MS &&
+                webos_pointer_left_here() && stream_on_auroras_button()) {
+                s_warp_woken_at = now;
+                mouse_seen_wake();
+            }
+        }
         return;
     }
     if (s_stream_shown) {
@@ -781,6 +844,7 @@ void touchpad_pointer_stream_hide(void) {
 
 bool touchpad_pointer_stream_tap(void) {
     if (!stream_click_is_auroras()) {
+        stream_click_note("tap");
         return false;
     }
     const Uint32 now = SDL_GetTicks();
@@ -840,6 +904,9 @@ bool touchpad_pointer_stream_press(bool *taken, bool left_button, bool down) {
         touchpad_pointer_stream_press(taken, left_button, false);
     }
     if (!stream_click_is_auroras()) {
+        if (left_button) {
+            stream_click_note("press");
+        }
         return false;
     }
     if (!left_button) {

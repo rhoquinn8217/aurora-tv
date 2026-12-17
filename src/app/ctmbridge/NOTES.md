@@ -774,3 +774,31 @@ Taking upstream's line back compiles: the card pins and unpins again, and its ti
 still says off, or compact or full by the setting.
 
 **Merge guard:** "the Stats card goes off, compact, full in turn" and the rules after it.
+
+## A click on the pinned stats' buttons is Aurora's alone
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `streaming_stats_pin_shown()`
+and `streaming_stats_compact_shown()`, two functions after `streaming_soft_keyboard_shown()`;
+the rest in `src/app/ui/streaming/lock_numpad.c` (`button_at()`) and
+`src/app/input/touchpad_pointer.c`.
+
+rhoquinn8217, 2026-11-13: "clicking buttons when they are presented over the stream (the
+stats pin button and the close button) ... stop the click from clicking what's behind the
+button". So while the stats are pinned over the game, a click on their pin is Aurora's
+and the PC is not told: a mouse's (`lock_numpad_mouse_takes()`), and a controller's that
+moves the TV cursor (the touchpad, or the right stick and R2 in Desktop Mode).
+
+Since v1.4.0 upstream's panel has a second button beside the pin, the switch between
+the bar and the full panel. rhoquinn8217, 2026-12-17: "DualSense touchpad as mouse using
+the the TV cursor does not click the stat full/compact and pin buttons like the mouse
+does." The switch was not in the list, so a touchpad's click on it went to the PC alone
+and a mouse's to both; now it is in the list too. And when a mouse has moved webOS's own
+pointer since the app started, the touchpad moves that pointer, which counted as "up"
+for only 4 seconds after its last movement: a click on the pin after a pause went to
+the PC. Now it stays up, and awake, while it rests on Aurora's button where the
+controller left it, as Aurora's own cursor already did.
+
+Taking either function back compiles: that button's clicks reach the PC behind it again.
+
+**Merge guard:** "the pinned stats' pin is one of Aurora's buttons over the stream" and
+the rules after it.

@@ -180,6 +180,11 @@ lv_obj_t *streaming_stats_pin_shown() {
     return current_controller->stats_pin;
 }
 
+/* This fork: and its compact switch beside the pin, the same way. Why: ctmbridge/NOTES.md, "A click on the pinned stats' buttons is Aurora's alone". */
+lv_obj_t *streaming_stats_compact_shown() {
+    return streaming_stats_pin_shown() != NULL ? current_controller->stats_compact_btn : NULL;
+}
+
 bool streaming_stats_shown() {
     return overlay_showing || overlay_pinned;
 }

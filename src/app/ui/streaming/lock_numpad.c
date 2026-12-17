@@ -825,7 +825,11 @@ bool lock_numpad_hide_up(void) {
  * button and the close button) ... stop the click from clicking what's behind the
  * button"): a click on it went to the PC too. Each by its click area, which takes in
  * a widened one, as the pin's is: the button's own box left a ring around it where the
- * PC was clicked as well. */
+ * PC was clicked as well.
+ * ⭐ And the compact switch upstream v1.4.0 put beside the pin (rhoquinn8217, 2026-12-17:
+ * "DualSense touchpad as mouse using the the TV cursor does not click the stat
+ * full/compact and pin buttons like the mouse does"): not in this list, a touchpad's click
+ * there went to the PC alone and a mouse's to both. */
 static const char *button_at(lv_coord_t x, lv_coord_t y) {
     const struct {
         lv_obj_t *obj;
@@ -834,7 +838,8 @@ static const char *button_at(lv_coord_t x, lv_coord_t y) {
                 {s_hide, "Hide"},
                 {s_tog_touch, "the Touchpad choice"},
                 {s_tog_stick, "the Stick choice"},
-                {streaming_stats_pin_shown(), "the stats' pin"}};
+                {streaming_stats_pin_shown(), "the stats' pin"},
+                {streaming_stats_compact_shown(), "the stats' compact switch"}};
     for (int i = 0; i < (int) (sizeof asks / sizeof asks[0]); ++i) {
         if (asks[i].obj == NULL) {
             continue;

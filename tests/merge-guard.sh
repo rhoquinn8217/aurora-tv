@@ -616,6 +616,13 @@ need "the pinned stats' pin is one of Aurora's buttons over the stream" \
      src/app/ui/streaming/lock_numpad.c "{streaming_stats_pin_shown(), \"the stats' pin\"}"
 need "... found while the stats are pinned" \
      src/app/ui/streaming/streaming.controller.c "streaming_stats_pin_shown() {"
+# The switch beside the pin since upstream v1.4.0 (rhoquinn8217, 2026-12-17: "DualSense
+# touchpad as mouse using the the TV cursor does not click the stat full/compact and pin
+# buttons like the mouse does"). Losing either compiles, and its clicks reach the PC.
+need "the pinned stats' compact switch is one of Aurora's buttons too" \
+     src/app/ui/streaming/lock_numpad.c "{streaming_stats_compact_shown(), \"the stats' compact switch\"}"
+need "... found while the stats are pinned" \
+     src/app/ui/streaming/streaming.controller.c "streaming_stats_compact_shown() {"
 # --- A right click on Aurora's button over the stream is nobody's (rhoquinn8217, 2026-11-13) ---
 # Losing either compiles, and a two-finger tap or a trigger's right click on Aurora's
 # button right-clicks the PC behind it.
