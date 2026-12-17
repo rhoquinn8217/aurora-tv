@@ -1128,8 +1128,9 @@ need "... and goes in on the next read" \
 # "It shouldn't be a toggle. It should cycle through 3 states, off, compact stats and full
 # stats." A line of ours in upstream's controller, in place of its toggle of the pin: a
 # click on the card (R1 and End click it) goes off, compact, full in turn
-# (src/app/ui/streaming/bridge_overlay.c, bridge_overlay_stats_cycle). The state's symbol
-# is drawn with the card, after its words. Taking upstream's line back compiles, and the
+# (src/app/ui/streaming/bridge_overlay.c, bridge_overlay_stats_cycle). The card's title
+# says the state after its own word (2026-12-17: "Use, off, compact and full instead of
+# the 3 symbols"), in upstream's label. Taking upstream's line back compiles, and the
 # card pins and unpins again.
 in_order "the Stats card goes off, compact, full in turn" \
      src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
@@ -1137,9 +1138,9 @@ in_order "the Stats card goes off, compact, full in turn" \
 absent_in_function "... and upstream's toggle of the pin does not come back there" \
      src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
      "streaming_set_stats_pinned(controller, !overlay_pinned);"
-need "the state's symbol is drawn with upstream's Stats card" \
-     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(controller->stats_btn, stats_state_draw, LV_EVENT_DRAW_POST, NULL);"
-need "... after its words, upstream's one label in the small type on its card" \
+need "the state's word goes after the Stats card's own" \
+     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s %s", s_stats_title, word);'
+need "... in upstream's one label in the small type on its card" \
      src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);"
 need_count "... and the card is filled while pinned, as upstream fills it as the menu opens and as the pin is set" \
      src/app/ui/streaming/streaming.controller.c "lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);" 2

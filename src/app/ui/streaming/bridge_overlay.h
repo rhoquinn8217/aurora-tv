@@ -89,7 +89,8 @@ void bridge_overlay_stats_switch(lv_obj_t *button);
  * upstream's Stats card does in place of its toggle of the pin, R1's and End's clicks
  * included. Off, then compact (the bar pinned over the game), then full (the full panel
  * pinned), then off. Compact and full are "Compact stats", the setting the panel's switch
- * and Settings turn over too. The card shows the state as a symbol after its words.
+ * and Settings turn over too. The card says the state in words after its own: "Stats
+ * off", "Stats compact", "Stats full".
  * `bind` is upstream's stats_bind. Called by upstream's handler (one-line hook:
  * ctmbridge/NOTES.md, "The Stats card's three states"). */
 void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller));

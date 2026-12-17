@@ -750,12 +750,18 @@ rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It should cycle through 3 s
 off, compact stats and full stats. Lets not use the check to show it's on or off.
 Instead Append the title of the button to change based on the it's current state". So a
 click goes off, compact, full, off (`bridge_overlay_stats_cycle()`): compact turns the
-setting on and pins the stats, full turns it off, off unpins them. The card's words are
-followed by the state's symbol, drawn with the card: a circle crossed out for off, and
-the two marks of upstream's own switch on its panel for compact (two arrows pointing in)
-and full (two pointing out). The check this fork drew on the card while pinned, earlier
-the same day, is gone. The card keeps upstream's fill while pinned, in this fork's
-violet.
+setting on and pins the stats, full turns it off, off unpins them. The check this fork
+drew on the card while pinned, earlier the same day, is gone. The card keeps upstream's
+fill while pinned, in this fork's violet.
+
+rhoquinn8217, 2026-12-17: "I want to use actual text instead of the symbols. Use, off,
+compact and full instead of the 3 symbols." So the card's title says the state after
+its own word: "Stats off", "Stats compact", "Stats full". The words go into upstream's
+label itself (its one label in the small type), so the type, the colour and the "..." of
+a title too long stay upstream's; upstream's word is read off the label as the menu is
+made, and the three are translated once per menu, as this fork's other card words are.
+The day before, a symbol was drawn after the title instead: a circle crossed out, and
+the two marks of the panel's switch.
 
 What the card shows is read off the stats as they are, so the other ways to change them
 show too: the pin and the switch on the panel, Settings, and upstream's own toggle of
@@ -764,7 +770,7 @@ the menu open the panel is always the full one ("The stats while the menu is ope
 compact shows once the menu closes. The control port's `ui` names the state
 (`stats_card=`).
 
-Taking upstream's line back compiles: the card pins and unpins again, and its symbol
+Taking upstream's line back compiles: the card pins and unpins again, and its title
 still says off, or compact or full by the setting.
 
 **Merge guard:** "the Stats card goes off, compact, full in turn" and the rules after it.

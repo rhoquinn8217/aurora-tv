@@ -2,6 +2,7 @@
 
 #include "bridge_overlay.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "app.h"
@@ -198,14 +199,16 @@ static void desktop_badge_create(lv_obj_t *card) {
  * them, and the panel's shape is the setting "Compact stats". Here a click on the card
  * (R1 and a keyboard's End click it) goes off, compact, full, off: compact pins the bar,
  * full pins the full panel, off unpins them (bridge_overlay_stats_cycle, one line in
- * upstream's handler). After the card's title, the state's symbol: a circle crossed out
- * for off, and the two marks of upstream's own switch on its panel for compact (two
- * arrows pointing in) and full (two pointing out). The card keeps upstream's fill while
- * the stats are pinned, in this fork's violet. The check it had earlier that day is gone.
+ * upstream's handler). The card keeps upstream's fill while the stats are pinned, in
+ * this fork's violet. The check it had earlier that day is gone.
+ * ⭐ THE STATE IN WORDS, AFTER THE CARD'S OWN (2026-12-17: "I want to use actual text
+ * instead of the symbols. Use, off, compact and full instead of the 3 symbols"): "Stats
+ * off", "Stats compact", "Stats full", in upstream's label itself, so the type, the colour
+ * and the "..." of a title too long are upstream's. The day before, a symbol was drawn
+ * after the words (a circle crossed out, and the two marks of the panel's switch).
  * ⓘ READ OFF THE STATS AS THEY ARE, so every other way they change shows too (the pin
  * and the switch on the panel, Settings' "Compact stats", upstream's toggle of the pin):
- * the symbol is drawn with the card, and the card is drawn again, on the timer above,
- * whenever the state is not the one last drawn.
+ * the words are put on the label again, on the timer above, whenever it holds others.
  * ⓘ With the menu open the panel is always the full one ("The stats while the menu is
  * open", below): the bar shows once the menu closes. */
 typedef enum {
@@ -214,8 +217,11 @@ typedef enum {
     STATS_FULL,
 } stats_state_t;
 
-/* The state last drawn on the card, -1 before the first. */
-static int s_stats_drawn = -1;
+/* Upstream's own words on the card as it made them ("Stats", translated), empty while
+ * no menu is up; and the states' words, translated once per menu as this file's others
+ * are (bridge_overlay_cards_create). */
+static char s_stats_title[48];
+static const char *s_stats_words[3];
 
 static stats_state_t stats_state(const streaming_controller_t *controller) {
     /* Pinned as upstream tells it (streaming_set_stats_pinned): on the top layer. */
@@ -238,95 +244,23 @@ static lv_obj_t *card_title(lv_obj_t *card) {
     return NULL;
 }
 
-/* The circle crossed out, the sign for something off: in the square `box`, as the
- * icon font's own icons are drawn on their grid of 24, a ring 20 across in strokes of
- * 2, and a line from its top left to its bottom right whose ends lie along the middle
- * of the ring. ⓘ Drawn, as the icon font this app carries has no such icon. */
-static void draw_off_mark(lv_draw_ctx_t *draw_ctx, const lv_area_t *box, lv_color_t color, lv_opa_t opa) {
-    const lv_coord_t size = lv_area_get_width(box);
-    const lv_coord_t stroke = LV_MAX(2, size / 12);
-    const lv_coord_t diameter = (lv_coord_t) (size * 20 / 24);
-    lv_area_t ring;
-    ring.x1 = (lv_coord_t) (box->x1 + (size - diameter) / 2);
-    ring.y1 = (lv_coord_t) (box->y1 + (size - diameter) / 2);
-    ring.x2 = (lv_coord_t) (ring.x1 + diameter - 1);
-    ring.y2 = (lv_coord_t) (ring.y1 + diameter - 1);
-
-    lv_draw_rect_dsc_t circle;
-    lv_draw_rect_dsc_init(&circle);
-    circle.radius = LV_RADIUS_CIRCLE;
-    circle.bg_opa = LV_OPA_TRANSP;
-    circle.border_color = color;
-    circle.border_width = stroke;
-    circle.border_opa = opa;
-    lv_draw_rect(draw_ctx, &circle, &ring);
-
-    /* Half the middle circle's diameter along each axis of the diagonal: times 0.707. */
-    const lv_coord_t reach = (lv_coord_t) ((diameter - stroke) * 707 / 2000);
-    const lv_coord_t cx = (lv_coord_t) ((ring.x1 + ring.x2 + 1) / 2);
-    const lv_coord_t cy = (lv_coord_t) ((ring.y1 + ring.y2 + 1) / 2);
-    lv_draw_line_dsc_t line;
-    lv_draw_line_dsc_init(&line);
-    line.color = color;
-    line.opa = opa;
-    line.width = stroke;
-    const lv_point_t from = {(lv_coord_t) (cx - reach), (lv_coord_t) (cy - reach)};
-    const lv_point_t to = {(lv_coord_t) (cx + reach), (lv_coord_t) (cy + reach)};
-    lv_draw_line(draw_ctx, &line, &from, &to);
-}
-
-/* The state's symbol, a space after the card's words, in the icon font's small size
- * (upstream's for the marks on its stats panel), centred on the words' line, in their
- * colour. */
-static void stats_state_draw(lv_event_t *event) {
-    lv_obj_t *card = lv_event_get_target(event);
-    const stats_state_t state = stats_state(s_controller);
-    s_stats_drawn = (int) state;
-    lv_obj_t *title = card_title(card);
-    if (title == NULL) {
-        return;
-    }
-    const lv_font_t *font = lv_obj_get_style_text_font(title, LV_PART_MAIN);
-    const char *words = lv_label_get_text(title);
-    lv_point_t extent;
-    lv_txt_get_size(&extent, words != NULL ? words : "", font, lv_obj_get_style_text_letter_space(title, LV_PART_MAIN),
-                    0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_area_t at;
-    lv_obj_get_coords(title, &at);
-
-    const lv_font_t *icons = lv_theme_moonlight_get_iconfont_small(card);
-    const lv_coord_t size = lv_font_get_line_height(icons);
-    lv_area_t box;
-    box.x1 = (lv_coord_t) (at.x1 + extent.x + lv_font_get_glyph_width(font, ' ', 0));
-    box.y1 = (lv_coord_t) (at.y1 + (lv_area_get_height(&at) - size) / 2);
-    box.x2 = (lv_coord_t) (box.x1 + size - 1);
-    box.y2 = (lv_coord_t) (box.y1 + size - 1);
-
-    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(event);
-    const lv_color_t color = lv_obj_get_style_text_color(title, LV_PART_MAIN);
-    const lv_opa_t opa = lv_obj_get_style_text_opa(title, LV_PART_MAIN);
-    if (state == STATS_OFF) {
-        draw_off_mark(draw_ctx, &box, color, opa);
-        return;
-    }
-    lv_draw_label_dsc_t symbol;
-    lv_draw_label_dsc_init(&symbol);
-    symbol.font = icons;
-    symbol.color = color;
-    symbol.opa = opa;
-    /* ⓘ Room for twice the square: a glyph a little wider than its line is not cut. */
-    box.x2 = (lv_coord_t) (box.x1 + 2 * size - 1);
-    lv_draw_label(draw_ctx, &symbol, &box, state == STATS_COMPACT ? MAT_SYMBOL_CLOSE_FULLSCREEN : MAT_SYMBOL_OPEN_IN_FULL,
-                  NULL);
-}
-
-/* The card drawn again when its state is not the one last drawn. On the timer above. */
+/* The card's words as its state wants them, a space after upstream's own: put on its
+ * label whenever the label holds others. On the timer above, and at once after a click
+ * (bridge_overlay_stats_cycle). */
 static void stats_look(void) {
-    if (s_controller == NULL || s_controller->stats_btn == NULL) {
+    if (s_controller == NULL || s_controller->stats_btn == NULL || s_stats_title[0] == '\0') {
         return;
     }
-    if ((int) stats_state(s_controller) != s_stats_drawn) {
-        lv_obj_invalidate(s_controller->stats_btn);
+    lv_obj_t *title = card_title(s_controller->stats_btn);
+    const char *word = s_stats_words[stats_state(s_controller)];
+    if (title == NULL || word == NULL) {
+        return;
+    }
+    char wanted[96];
+    snprintf(wanted, sizeof(wanted), "%s %s", s_stats_title, word);
+    const char *now = lv_label_get_text(title);
+    if (now == NULL || strcmp(now, wanted) != 0) {
+        lv_label_set_text(title, wanted);
     }
 }
 
@@ -345,7 +279,7 @@ static void cards_deleted(lv_event_t *event) {
     s_desktop = NULL;
     s_desktop_badge = NULL;
     s_desktop_shown = -1;
-    s_stats_drawn = -1;
+    s_stats_title[0] = '\0';
     s_cards = NULL;
     s_controller = NULL;
 }
@@ -615,8 +549,14 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
         lv_group_add_obj(controller->group, theirs[i]);
     }
     if (controller->stats_btn != NULL) {
-        s_stats_drawn = -1;
-        lv_obj_add_event_cb(controller->stats_btn, stats_state_draw, LV_EVENT_DRAW_POST, NULL);
+        /* Upstream's words as it made them, before a state's go after them (stats_look,
+         * from the timer's first tick below). */
+        lv_obj_t *title = card_title(controller->stats_btn);
+        const char *words = title != NULL ? lv_label_get_text(title) : NULL;
+        snprintf(s_stats_title, sizeof(s_stats_title), "%s", words != NULL ? words : "");
+        s_stats_words[STATS_OFF] = locstr("off");
+        s_stats_words[STATS_COMPACT] = locstr("compact");
+        s_stats_words[STATS_FULL] = locstr("full");
     }
 
     card_retire(controller->kbd_btn);
