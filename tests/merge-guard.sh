@@ -681,10 +681,16 @@ need "... which the keyboard grab passes on untouched" \
      src/app/input/bridge_keyboard.c "if (event->windowID == PAD_HINT_WINDOW_ID) {"
 need_count "the keyboard grab's shortcut and its keys make the caps a keyboard's" \
      src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 2
-# A cap that changes its look draws its whole card again: the Stats card's check stands
-# beside the cap and moves with its width (the lab's picture showed the old one left behind).
-need "a cap that changes its look draws its card again, the check beside it included" \
+# A cap that changes its look draws its whole card again: anything of ours drawn with the
+# card beside the cap moves with its width (the lab's picture showed an old one left behind).
+need "a cap that changes its look draws its whole card again" \
      src/app/ui/common/pad_hint.c "lv_obj_invalidate(lv_obj_get_parent(hint->cap));"
+# LB and RB have a white outline in every look (rhoquinn8217, 2026-12-16: "the L1 and R1
+# key on the button fades into the brightened button color"), set before the cap's look
+# is read to be given back.
+in_order "upstream's LB and RB pill has its outline before its look is read" \
+     src/app/ui/common/pad_hint.c "void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button) {" \
+     "lv_obj_set_style_border_width(cap, SHOULDER_STROKE, 0);" "hint->border_width = lv_obj_get_style_border_width(cap, LV_PART_MAIN);"
 
 # --- The wheel scrolls the list under the pointer (rhoquinn8217, 2026-12-16) ---
 # "scrolling doesn't work on the settings window when it is opened above the stream."
@@ -1118,18 +1124,25 @@ need "a key pressed while another is held lets the held one go first" \
 need "... and goes in on the next read" \
      src/app/lvgl/input/lv_drv_sdl_key.c "if (handover_pending) {"
 
-# --- The Stats card's check while the stats are pinned (rhoquinn8217, 2026-12-16) ---
-# "stats needs a checkbox like our Desktop Mode button". No line of ours in upstream's
-# files: the check is drawn with upstream's Stats card whenever that card is on, left
-# of its button's mark (src/app/ui/streaming/bridge_overlay.c, stats_mark_draw). It
-# rests on upstream turning the card on as the menu opens and wherever the pin
-# changes: were either line to go, the check would no longer follow the pin.
-need "the check is drawn with upstream's Stats card" \
-     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(controller->stats_btn, stats_mark_draw, LV_EVENT_DRAW_POST, NULL);"
-need_count "... which upstream turns on as the menu opens and as the pin is set" \
+# --- The Stats card's three states (rhoquinn8217, 2026-12-16) ---
+# "It shouldn't be a toggle. It should cycle through 3 states, off, compact stats and full
+# stats." A line of ours in upstream's controller, in place of its toggle of the pin: a
+# click on the card (R1 and End click it) goes off, compact, full in turn
+# (src/app/ui/streaming/bridge_overlay.c, bridge_overlay_stats_cycle). The state's symbol
+# is drawn with the card, after its words. Taking upstream's line back compiles, and the
+# card pins and unpins again.
+in_order "the Stats card goes off, compact, full in turn" \
+     src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
+     "streaming_controller_t *controller = lv_event_get_user_data(event);" "bridge_overlay_stats_cycle(controller, stats_bind);"
+absent_in_function "... and upstream's toggle of the pin does not come back there" \
+     src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
+     "streaming_set_stats_pinned(controller, !overlay_pinned);"
+need "the state's symbol is drawn with upstream's Stats card" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(controller->stats_btn, stats_state_draw, LV_EVENT_DRAW_POST, NULL);"
+need "... after its words, upstream's one label in the small type on its card" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);"
+need_count "... and the card is filled while pinned, as upstream fills it as the menu opens and as the pin is set" \
      src/app/ui/streaming/streaming.controller.c "lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);" 2
-need "... and names its button with a mark on it" \
-     src/app/ui/streaming/streaming.view.c "lv_obj_t \*cap = button_hint_cap(card, button);"
 
 # --- The stats in full while the menu is open (rhoquinn8217, 2026-12-16) ---
 # "I don't want the stats to show up over the menu when it's turned on. It should remain

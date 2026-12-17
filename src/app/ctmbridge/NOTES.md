@@ -677,6 +677,14 @@ turn the caps into a keyboard's, and the keyboard grab passes it on untouched.
 Taking upstream's line back compiles: a click on a hint does nothing again, and the
 keyboard's caps stay.
 
+The same day: "When the shortcuts or stats button is in focus, the L1 and R1 key on the
+button fades into the brightened button color. Might need to give the L1 and R1 an
+outline." Upstream's LB and RB pill is grey (`BUMPER_BG` in `button_hint.c`) on a
+focused card that is nearly the same grey. So the pill has a white outline, as wide as
+the PlayStation shoulder's, which had one already, and so has every keyboard key
+(`pad_hint.c`). No line of upstream's for it: the outline is set as the cap is handed
+over, before its look is read to be given back.
+
 **Merge guard:** "upstream's hints are handed to ours" and the rules after it.
 
 ## The wheel and the list under the pointer
@@ -726,3 +734,37 @@ again.
 
 **Merge guard:** "a Settings window's X is not closed as Select goes down" and the rule
 after it.
+
+## The Stats card's three states
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `stats_card_clicked()`, one
+line in place of upstream's toggle of the pin; the rest in
+`src/app/ui/streaming/bridge_overlay.c`.
+
+Since v1.4.0 upstream's stream menu has a Stats card. A click, or R1 (a keyboard's End),
+pins the stats over the game or unpins them, and the card is filled while they are
+pinned. Their shape is the setting "Compact stats": the bar across the top, or the full
+panel.
+
+rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It should cycle through 3 states,
+off, compact stats and full stats. Lets not use the check to show it's on or off.
+Instead Append the title of the button to change based on the it's current state". So a
+click goes off, compact, full, off (`bridge_overlay_stats_cycle()`): compact turns the
+setting on and pins the stats, full turns it off, off unpins them. The card's words are
+followed by the state's symbol, drawn with the card: a circle crossed out for off, and
+the two marks of upstream's own switch on its panel for compact (two arrows pointing in)
+and full (two pointing out). The check this fork drew on the card while pinned, earlier
+the same day, is gone. The card keeps upstream's fill while pinned, in this fork's
+violet.
+
+What the card shows is read off the stats as they are, so the other ways to change them
+show too: the pin and the switch on the panel, Settings, and upstream's own toggle of
+the pin (`streaming_toggle_stats_pin()`, which pins in the shape the setting has). With
+the menu open the panel is always the full one ("The stats while the menu is open"):
+compact shows once the menu closes. The control port's `ui` names the state
+(`stats_card=`).
+
+Taking upstream's line back compiles: the card pins and unpins again, and its symbol
+still says off, or compact or full by the setting.
+
+**Merge guard:** "the Stats card goes off, compact, full in turn" and the rules after it.

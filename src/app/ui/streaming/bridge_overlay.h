@@ -84,6 +84,20 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
  * is, and white as the pin is. For upstream's switch, just made. */
 void bridge_overlay_stats_switch(lv_obj_t *button);
 
+/* ⭐ THE STATS CARD'S THREE STATES (rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It
+ * should cycle through 3 states, off, compact stats and full stats."): what a click on
+ * upstream's Stats card does in place of its toggle of the pin, R1's and End's clicks
+ * included. Off, then compact (the bar pinned over the game), then full (the full panel
+ * pinned), then off. Compact and full are "Compact stats", the setting the panel's switch
+ * and Settings turn over too. The card shows the state as a symbol after its words.
+ * `bind` is upstream's stats_bind. Called by upstream's handler (one-line hook:
+ * ctmbridge/NOTES.md, "The Stats card's three states"). */
+void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller));
+
+/* The Stats card's state, for the control port's `ui`: "off", "compact" or "full", and
+ * "none" with no stream menu made. */
+const char *bridge_overlay_stats_card(void);
+
 /* ⭐ THE SHORTCUTS PAGE'S BACK BUTTON (rhoquinn8217, 2026-12-16: "shortcuts should have a back
  * button like the bluetooth panel"): the round button this fork's pages have before their
  * title (ui/common/menu_page.h), before upstream's `title` on its Shortcuts page. A click does

@@ -35,6 +35,7 @@
 #include "ui/launcher/stream_actions.h"   /* an app's name, by id */
 #include "ui/streaming/streaming.controller.h"
 #include "ui/streaming/bridge_prompt.h"
+#include "ui/streaming/bridge_overlay.h"
 #include "ui/streaming/ctm_panel.h"
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/keyboard_place.h"
@@ -147,7 +148,7 @@ static void cmd_help(control_job_t *job)
                "open-config             ask the host for its settings window, as the overlay's DS5-USBIP button does\n"
                "set <name> <on|off>     a switch, without the remote: boost, light, rumble, tone, vmouse\n"
                "prompt [ok|dismiss]     the question a bridge raises: is it up, or answer it without a hand\n"
-               "ui                      what is open on the screen: overlay, its keyboard, the panel, the align bar\n"
+               "ui                      what is open on the screen: overlay, its keyboard, the panel, the align bar; the Stats card's state\n"
                "numpad [ps|xbox|auto]   the controller at a locked Windows: numpad open or closed, where, whose marks, keys typed (a count)\n"
                "uac [0|1|2|auto]        a User Account Control prompt: what DS5-USBIP says, what the controls are up for; 1 or 2 fakes one\n"
                "desktop [on|off|legend|cursor] Desktop Mode: its switch, controls, question, list, Alt; on|off as its button, legend as a two-finger press or Share, cursor as L3\n"
@@ -157,7 +158,8 @@ static void cmd_help(control_job_t *job)
                "                        (Shift for capitals, ':' and '_'); letters, digits and . - _ : [ ]; not once a stream is up\n"
                "host [<host>]           the launcher's host: which it shows, or pick one (a uuid or part of its name)\n"
                "input                   the stream's live input state: Virtual Mouse, the touchpad and the rest\n"
-               "keys                    key events counted since the app started: the TV's keyboard grab, and webOS\n"
+               "keys                    key events counted since the app started: the TV's keyboard grab, and webOS;\n"
+               "                        SDL's repeats, its last key (scancode/key/down or up/window) and the keys it holds\n"
                "popup                   a webOS pop-up over the app: is one up, the remote's node, keys sent as the remote\n"
                "remote <key>            a remote key into a webOS pop-up: up down left right ok back, or its number;\n"
                "                        refused unless a pop-up has the focus, so it never reaches the app\n"
@@ -331,7 +333,7 @@ static void cmd_prompt(control_job_t *job, const char *args)
  * (2026-10-17), where until then only a person looking at the TV could. */
 static void cmd_ui(control_job_t *job)
 {
-    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s\n",
+    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s\n",
           streaming_overlay_shown() ? "open" : "closed",
           streaming_soft_keyboard_shown() ? "open" : "closed",
           streaming_stats_shown() ? "shown" : "hidden",
@@ -339,7 +341,8 @@ static void cmd_ui(control_job_t *job)
           bridge_prompt_shown() ? "up" : "down",
           cursor_align_shown() ? "open" : "closed",
           tv_cursor_drawn() ? "drawn" : "hidden",
-          s_app->session != NULL ? "active" : "idle");
+          s_app->session != NULL ? "active" : "idle",
+          bridge_overlay_stats_card());
 }
 
 /* What the screen shows over a locked Windows (ui/streaming/lock_numpad.h), and a
@@ -872,7 +875,7 @@ static void cmd_type(control_job_t *job, const char *args)
  * whether webOS hands a keyboard's keys to the app at all. */
 static void cmd_keys(control_job_t *job)
 {
-    char counts[160];
+    char counts[320];
     bridge_keyboard_counts(counts, sizeof counts);
     reply(job, "OK %s\n", counts);
 }

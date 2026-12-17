@@ -37,11 +37,17 @@
  * mouse's or the remote's pointer's alone, in no focus group, and its click presses
  * that hint's keyboard key, so it does exactly what the key or the button does there.
  *
+ * ⭐ A SHOULDER'S CAP HAS AN OUTLINE IN EVERY LOOK (rhoquinn8217, 2026-12-16: "When the
+ * shortcuts or stats button is in focus, the L1 and R1 key on the button fades into the
+ * brightened button color. Might need to give the L1 and R1 an outline."): upstream's
+ * LB and RB pill is grey on grey on a focused card. It has a white outline as wide as
+ * the PlayStation shoulder's, which had one already, and so has every keyboard key.
+ *
  * ⓘ TWO LINES IN UPSTREAM'S FILE: button_hint_cap() hands each cap it has made to
  * pad_hint_cap_made(), and button_hint_bar_add() each hint to pad_hint_item_made(). The
- * rest is here. A cap is changed in place, and given back as upstream made it when no
- * PlayStation pad or keyboard is in use, so upstream's look stays upstream's code,
- * whatever it becomes. */
+ * rest is here. A cap is changed in place, and given back as upstream made it, the
+ * outline on LB and RB apart, when no PlayStation pad or keyboard is in use, so
+ * upstream's look stays upstream's code, whatever it becomes. */
 
 #pragma once
 
@@ -64,7 +70,3 @@ void pad_hint_item_made(lv_obj_t *item, ui_button_t button);
 
 /* A keyboard is what is in use (the header). ⓘ Safe on any thread: it only stores. */
 void pad_hint_keyboard_used(void);
-
-/* The cap upstream made on `parent` (a card of its stream menu names its button with
- * one), or NULL. For a mark of ours that stands beside it (ui/streaming/bridge_overlay.c). */
-lv_obj_t *pad_hint_cap_in(const lv_obj_t *parent);

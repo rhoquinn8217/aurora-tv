@@ -158,8 +158,10 @@ static void hint_playstation(hint_t *hint) {
         hint->mark = pad_mark_create_bare(cap, k_faces[hint->button], PAD_FAMILY_PLAYSTATION, height, color,
                                           LV_MAX(2, ring));
     } else {
-        /* The shoulder button's own outline in place of upstream's pill. */
+        /* The shoulder button's own outline in place of upstream's pill, and of the
+         * pill's outline (pad_hint_cap_made). */
         lv_obj_set_style_bg_opa(cap, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(cap, 0, 0);
         lv_obj_set_style_pad_hor(cap, 0, 0);
         hint->mark = pad_mark_create_bare(cap, hint->button == UI_BUTTON_LB ? PAD_MARK_L1 : PAD_MARK_R1,
                                           PAD_FAMILY_PLAYSTATION, size, lv_color_white(), SHOULDER_STROKE);
@@ -169,7 +171,8 @@ static void hint_playstation(hint_t *hint) {
     hint->look = LOOK_PLAYSTATION;
 }
 
-/* The key's name in upstream's pill, white as upstream's LB and RB are. */
+/* The key's name in upstream's pill, white as upstream's LB and RB are, and with the
+ * outline this fork gives that pill (pad_hint_cap_made): every key alike. */
 static void hint_keyboard(hint_t *hint) {
     lv_obj_t *cap = hint->cap;
     lv_obj_set_width(cap, LV_SIZE_CONTENT);
@@ -177,7 +180,8 @@ static void hint_keyboard(hint_t *hint) {
     lv_obj_set_style_radius(cap, KEY_ROUND, 0);
     lv_obj_set_style_bg_color(cap, lv_color_hex(KEY_BG), 0);
     lv_obj_set_style_bg_opa(cap, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(cap, 0, 0);
+    lv_obj_set_style_border_color(cap, lv_color_white(), 0);
+    lv_obj_set_style_border_width(cap, SHOULDER_STROKE, 0);
     lv_obj_t *name = lv_label_create(cap);
     lv_obj_clear_flag(name, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_text_font(name, lv_obj_get_style_text_font(hint->label, LV_PART_MAIN), 0);
@@ -199,10 +203,10 @@ static void hint_show(hint_t *hint, hint_look_t look) {
     } else if (look == LOOK_KEYBOARD) {
         hint_keyboard(hint);
     }
-    /* ⚠️ The whole card is drawn again, not only the cap: a mark of ours drawn with the
-     * card beside the cap (the Stats card's check, ui/streaming/bridge_overlay.c) moves
-     * with the cap's width. With only the cap drawn again, "End" in place of R1 left the
-     * old check behind, cut off where the wider cap began (the lab's picture, 2026-12-16). */
+    /* ⚠️ The whole card is drawn again, not only the cap: anything of ours drawn with the
+     * card beside the cap moves with the cap's width. While the Stats card had a check
+     * left of its R1, a cap drawn again alone, "End" in place of R1, left the old check
+     * behind, cut off where the wider cap began (the lab's picture, 2026-12-16). */
     lv_obj_invalidate(lv_obj_get_parent(hint->cap));
 }
 
@@ -278,19 +282,22 @@ void pad_hint_keyboard_used(void) {
     SDL_AtomicSet(&s_keyboard, 1);
 }
 
-lv_obj_t *pad_hint_cap_in(const lv_obj_t *parent) {
-    for (const hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
-        if (lv_obj_get_parent(hint->cap) == parent) {
-            return hint->cap;
-        }
-    }
-    return NULL;
-}
-
 void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button) {
     /* A button upstream adds later keeps upstream's cap until it has a mark here. */
     if (cap == NULL || label == NULL || button > UI_BUTTON_RB) {
         return;
+    }
+    /* ⭐ AN OUTLINE ON UPSTREAM'S LB AND RB PILL (rhoquinn8217, 2026-12-16: "When the
+     * shortcuts or stats button is in focus, the L1 and R1 key on the button fades into
+     * the brightened button color. Might need to give the L1 and R1 an outline."): the
+     * pill's grey (button_hint.c, BUMPER_BG) is all but the grey of a focused card
+     * (streaming.view.c, dock_card). White, and as wide as a PlayStation shoulder's
+     * outline here, so the pad's look and upstream's read alike; the keyboard's keys
+     * have it too (hint_keyboard). Set before the cap is read below, so that upstream's
+     * look gives it back. */
+    if (button == UI_BUTTON_LB || button == UI_BUTTON_RB) {
+        lv_obj_set_style_border_color(cap, lv_color_white(), 0);
+        lv_obj_set_style_border_width(cap, SHOULDER_STROKE, 0);
     }
     hint_t *hint = lv_mem_alloc(sizeof(hint_t));
     if (hint == NULL) {

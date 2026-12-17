@@ -66,6 +66,7 @@ static void open_listener_config(lv_event_t *event);
 static void open_bt_devices(lv_event_t *event);
 static void toggle_desktop_mode(lv_event_t *event);
 static void desktop_look(void);
+static void stats_look(void);
 
 /* ⭐ DS5-USBIP IS FADED WHILE NOTHING IS BRIDGED, AND STILL SELECTABLE
  * (rhoquinn8217, 2026-10-02). Faded, as the USB Bridge panel greys a button it
@@ -103,8 +104,9 @@ static void ds5usbip_tick(lv_timer_t *timer) {
     if (ready >= 0) {
         ds5usbip_look(ready == 0);
     }
-    /* And Desktop Mode's check, on the same timer (below). */
+    /* And Desktop Mode's check and the Stats card's state, on the same timer (below). */
     desktop_look();
+    stats_look();
 }
 
 /* ⭐ A CHECK ON DESKTOP MODE WHILE IT IS ON (rhoquinn8217, 2026-11-11: "replace the full
@@ -188,63 +190,143 @@ static void desktop_badge_create(lv_obj_t *card) {
     desktop_look();
 }
 
-/* ⭐ THE SAME CHECK ON UPSTREAM'S STATS CARD WHILE THE STATS ARE PINNED (rhoquinn8217,
- * 2026-12-16: "stats needs a checkbox like our Desktop Mode button"): Desktop Mode's
- * circle and check, at its size, left of the card's R1, which stays. The card keeps its
- * violet.
- * ⓘ DRAWN WITH THE CARD rather than made as a child of it, so it follows the card's own
- * on state, which upstream sets wherever the pin changes (the card, R1, the pin on its
- * stats panel, the control port's `stats`) and again as the menu opens: no line in
- * upstream's files, and never a frame behind the violet. Desktop Mode's stays a child of
- * its card, shown by the timer above, as it was; the two marks share their size, their
- * points and their colours (check_size, check_points). */
-#define STATS_MARK_GAP LV_DPX(6)   /* to the R1: what upstream leaves between a hint's cap and its words */
+/* ⭐ THE STATS CARD'S THREE STATES (rhoquinn8217, 2026-12-16: "I want to change how the
+ * stats button in the overlay side bar looks and works. It shouldn't be a toggle. It
+ * should cycle through 3 states, off, compact stats and full stats. Lets not use the
+ * check to show it's on or off. Instead Append the title of the button to change based
+ * on the it's current state"). Upstream's card pins its stats over the game and unpins
+ * them, and the panel's shape is the setting "Compact stats". Here a click on the card
+ * (R1 and a keyboard's End click it) goes off, compact, full, off: compact pins the bar,
+ * full pins the full panel, off unpins them (bridge_overlay_stats_cycle, one line in
+ * upstream's handler). After the card's title, the state's symbol: a circle crossed out
+ * for off, and the two marks of upstream's own switch on its panel for compact (two
+ * arrows pointing in) and full (two pointing out). The card keeps upstream's fill while
+ * the stats are pinned, in this fork's violet. The check it had earlier that day is gone.
+ * ⓘ READ OFF THE STATS AS THEY ARE, so every other way they change shows too (the pin
+ * and the switch on the panel, Settings' "Compact stats", upstream's toggle of the pin):
+ * the symbol is drawn with the card, and the card is drawn again, on the timer above,
+ * whenever the state is not the one last drawn.
+ * ⓘ With the menu open the panel is always the full one ("The stats while the menu is
+ * open", below): the bar shows once the menu closes. */
+typedef enum {
+    STATS_OFF = 0,
+    STATS_COMPACT,
+    STATS_FULL,
+} stats_state_t;
 
-static void stats_mark_draw(lv_event_t *event) {
-    lv_obj_t *card = lv_event_get_target(event);
-    if (!lv_obj_has_state(card, LV_STATE_CHECKED)) {
-        return;
-    }
-    const lv_coord_t size = check_size(card);
-    lv_area_t mark;
-    lv_obj_t *cap = pad_hint_cap_in(card);
-    if (cap != NULL) {
-        lv_area_t at;
-        lv_obj_get_coords(cap, &at);
-        mark.x2 = (lv_coord_t) (at.x1 - STATS_MARK_GAP - 1);
-        mark.y1 = (lv_coord_t) (at.y1 + (lv_area_get_height(&at) - size) / 2);
-    } else {
-        /* A card without its button's mark: the corner, as Desktop Mode's. */
-        lv_area_t content;
-        lv_obj_get_content_coords(card, &content);
-        mark.x2 = content.x2;
-        mark.y1 = content.y1;
-    }
-    mark.x1 = (lv_coord_t) (mark.x2 - size + 1);
-    mark.y2 = (lv_coord_t) (mark.y1 + size - 1);
+/* The state last drawn on the card, -1 before the first. */
+static int s_stats_drawn = -1;
 
-    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(event);
+static stats_state_t stats_state(const streaming_controller_t *controller) {
+    /* Pinned as upstream tells it (streaming_set_stats_pinned): on the top layer. */
+    if (controller == NULL || controller->stats == NULL || lv_obj_get_parent(controller->stats) != lv_layer_top()) {
+        return STATS_OFF;
+    }
+    return app_configuration->show_stats_compact ? STATS_COMPACT : STATS_FULL;
+}
+
+/* Upstream's words on its card (its dock_card): the one label in the small type. */
+static lv_obj_t *card_title(lv_obj_t *card) {
+    const lv_font_t *small = lv_theme_get_font_small(card);
+    const uint32_t count = lv_obj_get_child_cnt(card);
+    for (uint32_t i = 0; i < count; i++) {
+        lv_obj_t *child = lv_obj_get_child(card, (int32_t) i);
+        if (lv_obj_check_type(child, &lv_label_class) && lv_obj_get_style_text_font(child, LV_PART_MAIN) == small) {
+            return child;
+        }
+    }
+    return NULL;
+}
+
+/* The circle crossed out, the sign for something off: in the square `box`, as the
+ * icon font's own icons are drawn on their grid of 24, a ring 20 across in strokes of
+ * 2, and a line from its top left to its bottom right whose ends lie along the middle
+ * of the ring. ⓘ Drawn, as the icon font this app carries has no such icon. */
+static void draw_off_mark(lv_draw_ctx_t *draw_ctx, const lv_area_t *box, lv_color_t color, lv_opa_t opa) {
+    const lv_coord_t size = lv_area_get_width(box);
+    const lv_coord_t stroke = LV_MAX(2, size / 12);
+    const lv_coord_t diameter = (lv_coord_t) (size * 20 / 24);
+    lv_area_t ring;
+    ring.x1 = (lv_coord_t) (box->x1 + (size - diameter) / 2);
+    ring.y1 = (lv_coord_t) (box->y1 + (size - diameter) / 2);
+    ring.x2 = (lv_coord_t) (ring.x1 + diameter - 1);
+    ring.y2 = (lv_coord_t) (ring.y1 + diameter - 1);
+
     lv_draw_rect_dsc_t circle;
     lv_draw_rect_dsc_init(&circle);
     circle.radius = LV_RADIUS_CIRCLE;
-    circle.bg_color = lv_color_white();
-    circle.bg_opa = LV_OPA_COVER;
-    lv_draw_rect(draw_ctx, &circle, &mark);
+    circle.bg_opa = LV_OPA_TRANSP;
+    circle.border_color = color;
+    circle.border_width = stroke;
+    circle.border_opa = opa;
+    lv_draw_rect(draw_ctx, &circle, &ring);
 
-    lv_point_t points[3];
+    /* Half the middle circle's diameter along each axis of the diagonal: times 0.707. */
+    const lv_coord_t reach = (lv_coord_t) ((diameter - stroke) * 707 / 2000);
+    const lv_coord_t cx = (lv_coord_t) ((ring.x1 + ring.x2 + 1) / 2);
+    const lv_coord_t cy = (lv_coord_t) ((ring.y1 + ring.y2 + 1) / 2);
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
-    line.width = check_points(size, points);
-    line.color = DESKTOP_TICK_COLOUR;
-    line.opa = LV_OPA_COVER;
-    line.round_start = 1;
-    line.round_end = 1;
-    /* As lv_line draws Desktop Mode's: the two strokes, rounded at the ends of the whole. */
-    for (int i = 0; i < 2; i++) {
-        const lv_point_t from = {(lv_coord_t) (mark.x1 + points[i].x), (lv_coord_t) (mark.y1 + points[i].y)};
-        const lv_point_t to = {(lv_coord_t) (mark.x1 + points[i + 1].x), (lv_coord_t) (mark.y1 + points[i + 1].y)};
-        lv_draw_line(draw_ctx, &line, &from, &to);
-        line.round_start = 0;
+    line.color = color;
+    line.opa = opa;
+    line.width = stroke;
+    const lv_point_t from = {(lv_coord_t) (cx - reach), (lv_coord_t) (cy - reach)};
+    const lv_point_t to = {(lv_coord_t) (cx + reach), (lv_coord_t) (cy + reach)};
+    lv_draw_line(draw_ctx, &line, &from, &to);
+}
+
+/* The state's symbol, a space after the card's words, in the icon font's small size
+ * (upstream's for the marks on its stats panel), centred on the words' line, in their
+ * colour. */
+static void stats_state_draw(lv_event_t *event) {
+    lv_obj_t *card = lv_event_get_target(event);
+    const stats_state_t state = stats_state(s_controller);
+    s_stats_drawn = (int) state;
+    lv_obj_t *title = card_title(card);
+    if (title == NULL) {
+        return;
+    }
+    const lv_font_t *font = lv_obj_get_style_text_font(title, LV_PART_MAIN);
+    const char *words = lv_label_get_text(title);
+    lv_point_t extent;
+    lv_txt_get_size(&extent, words != NULL ? words : "", font, lv_obj_get_style_text_letter_space(title, LV_PART_MAIN),
+                    0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_area_t at;
+    lv_obj_get_coords(title, &at);
+
+    const lv_font_t *icons = lv_theme_moonlight_get_iconfont_small(card);
+    const lv_coord_t size = lv_font_get_line_height(icons);
+    lv_area_t box;
+    box.x1 = (lv_coord_t) (at.x1 + extent.x + lv_font_get_glyph_width(font, ' ', 0));
+    box.y1 = (lv_coord_t) (at.y1 + (lv_area_get_height(&at) - size) / 2);
+    box.x2 = (lv_coord_t) (box.x1 + size - 1);
+    box.y2 = (lv_coord_t) (box.y1 + size - 1);
+
+    lv_draw_ctx_t *draw_ctx = lv_event_get_draw_ctx(event);
+    const lv_color_t color = lv_obj_get_style_text_color(title, LV_PART_MAIN);
+    const lv_opa_t opa = lv_obj_get_style_text_opa(title, LV_PART_MAIN);
+    if (state == STATS_OFF) {
+        draw_off_mark(draw_ctx, &box, color, opa);
+        return;
+    }
+    lv_draw_label_dsc_t symbol;
+    lv_draw_label_dsc_init(&symbol);
+    symbol.font = icons;
+    symbol.color = color;
+    symbol.opa = opa;
+    /* ⓘ Room for twice the square: a glyph a little wider than its line is not cut. */
+    box.x2 = (lv_coord_t) (box.x1 + 2 * size - 1);
+    lv_draw_label(draw_ctx, &symbol, &box, state == STATS_COMPACT ? MAT_SYMBOL_CLOSE_FULLSCREEN : MAT_SYMBOL_OPEN_IN_FULL,
+                  NULL);
+}
+
+/* The card drawn again when its state is not the one last drawn. On the timer above. */
+static void stats_look(void) {
+    if (s_controller == NULL || s_controller->stats_btn == NULL) {
+        return;
+    }
+    if ((int) stats_state(s_controller) != s_stats_drawn) {
+        lv_obj_invalidate(s_controller->stats_btn);
     }
 }
 
@@ -263,6 +345,7 @@ static void cards_deleted(lv_event_t *event) {
     s_desktop = NULL;
     s_desktop_badge = NULL;
     s_desktop_shown = -1;
+    s_stats_drawn = -1;
     s_cards = NULL;
     s_controller = NULL;
 }
@@ -532,7 +615,8 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
         lv_group_add_obj(controller->group, theirs[i]);
     }
     if (controller->stats_btn != NULL) {
-        lv_obj_add_event_cb(controller->stats_btn, stats_mark_draw, LV_EVENT_DRAW_POST, NULL);
+        s_stats_drawn = -1;
+        lv_obj_add_event_cb(controller->stats_btn, stats_state_draw, LV_EVENT_DRAW_POST, NULL);
     }
 
     card_retire(controller->kbd_btn);
@@ -611,6 +695,55 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
 void bridge_overlay_stats_switch(lv_obj_t *button) {
     if (button != NULL && app_configuration->show_stats_compact) {
         lv_obj_add_state(button, LV_STATE_CHECKED);
+    }
+}
+
+void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller)) {
+    if (controller == NULL || controller->stats == NULL) {
+        return;
+    }
+    /* ⓘ Saved with the other settings as the app leaves Settings or closes, as upstream's
+     * switch on the panel saves it. */
+    switch (stats_state(controller)) {
+        case STATS_OFF:
+            app_configuration->show_stats_compact = true;
+            streaming_toggle_stats_pin();
+            break;
+        case STATS_COMPACT:
+            app_configuration->show_stats_compact = false;
+            break;
+        case STATS_FULL:
+        default:
+            streaming_toggle_stats_pin();
+            break;
+    }
+    /* The panel in the shape the setting now asks for: with the menu open it is the full
+     * one whatever the setting, and nothing is built again. */
+    bridge_overlay_stats_reshape(controller, bind);
+    /* The switch on the panel says the setting by its colour, and is only set so as it is
+     * built (bridge_overlay_stats_switch). */
+    if (controller->stats_compact_btn != NULL) {
+        if (app_configuration->show_stats_compact) {
+            lv_obj_add_state(controller->stats_compact_btn, LV_STATE_CHECKED);
+        } else {
+            lv_obj_clear_state(controller->stats_compact_btn, LV_STATE_CHECKED);
+        }
+    }
+    commons_log_info("Streaming", "The Stats card: %s", bridge_overlay_stats_card());
+    stats_look();
+}
+
+const char *bridge_overlay_stats_card(void) {
+    if (s_controller == NULL) {
+        return "none";
+    }
+    switch (stats_state(s_controller)) {
+        case STATS_COMPACT:
+            return "compact";
+        case STATS_FULL:
+            return "full";
+        default:
+            return "off";
     }
 }
 

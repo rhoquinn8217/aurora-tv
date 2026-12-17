@@ -935,7 +935,7 @@ static void open_shortcuts(lv_event_t *event) {
 
 static void stats_card_clicked(lv_event_t *event) {
     streaming_controller_t *controller = lv_event_get_user_data(event);
-    streaming_set_stats_pinned(controller, !overlay_pinned);
+    bridge_overlay_stats_cycle(controller, stats_bind);   /* This fork: off, compact, full in turn. Why: ctmbridge/NOTES.md, "The Stats card's three states". */
 }
 
 /* Settings open as a card over the running game; the stream menu keeps blocking game input

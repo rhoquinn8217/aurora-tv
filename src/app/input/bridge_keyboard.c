@@ -186,6 +186,15 @@ static int s_sdl_keys = 0;
 static int s_sdl_nav = 0;
 static int s_echoes = 0;
 static int s_open_fed = 0, s_open_nav = 0, s_open_echoes = 0;
+/* What the SDL count is made of, for a count that climbs with nobody typing (the B4
+ * under SDL 3, 2026-12-16: 40 a second, none of it sent to the host): how many were a
+ * held key's repeats, and the last one's scancode, key, press or release, and window.
+ * App's loop only. */
+static int s_sdl_repeats = 0;
+static int s_sdl_last_scancode = -1;
+static int s_sdl_last_sym = 0;
+static bool s_sdl_last_up = false;
+static Uint32 s_sdl_last_window = 0;
 
 /* How often the input devices are looked at for one arriving or going. */
 #define NODES_POLL_MS 500u
@@ -624,6 +633,13 @@ int bridge_keyboard_sdl_key(const struct SDL_KeyboardEvent *event) {
     const bool ours = event->windowID == FED_WINDOW_ID || fromBridged;
     if (!ours) {
         s_sdl_keys++;
+        if (event->repeat) {
+            s_sdl_repeats++;
+        }
+        s_sdl_last_scancode = (int) event->keysym.scancode;
+        s_sdl_last_sym = (int) event->keysym.sym;
+        s_sdl_last_up = event->type == SDL_KEYUP;
+        s_sdl_last_window = event->windowID;
     }
     const int slot = nav_slot_for_sym(event->keysym.sym);
     if (slot < 0) {
@@ -688,8 +704,28 @@ void bridge_keyboard_counts(char *buf, size_t len) {
     if (buf == NULL || len == 0) {
         return;
     }
-    snprintf(buf, len, "evdev_keys=%d fed=%d sdl_keys=%d sdl_nav_in_overlay=%d echoes=%d",
-             SDL_AtomicGet(&s_evdev_keys), SDL_AtomicGet(&s_fed), s_sdl_keys, s_sdl_nav, s_echoes);
+    /* The keys SDL holds down now, by scancode, the first eight. */
+    char held[64] = "-";
+    int numkeys = 0;
+    const Uint8 *state = SDL_GetKeyboardState(&numkeys);
+    size_t used = 0;
+    int listed = 0;
+    for (int code = 0; state != NULL && code < numkeys && listed < 8; code++) {
+        if (state[code]) {
+            const int wrote = snprintf(held + used, sizeof(held) - used, "%s%d", listed ? "," : "", code);
+            if (wrote < 0 || (size_t) wrote >= sizeof(held) - used) {
+                break;
+            }
+            used += (size_t) wrote;
+            listed++;
+        }
+    }
+    snprintf(buf, len,
+             "evdev_keys=%d fed=%d sdl_keys=%d sdl_nav_in_overlay=%d echoes=%d sdl_repeats=%d "
+             "sdl_last=%d/0x%x/%s/w%u sdl_held=%s",
+             SDL_AtomicGet(&s_evdev_keys), SDL_AtomicGet(&s_fed), s_sdl_keys, s_sdl_nav, s_echoes, s_sdl_repeats,
+             s_sdl_last_scancode, (unsigned) s_sdl_last_sym, s_sdl_last_up ? "up" : "down",
+             (unsigned) s_sdl_last_window, held);
 }
 
 /* ⭐ A BRIDGED KEYBOARD'S Ctrl+Alt+Shift+N, SENT TO THE HOST AS THE STREAM'S
