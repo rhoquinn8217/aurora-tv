@@ -1195,6 +1195,18 @@ in_order "... and Up from the first row reaches it" \
      src/app/ui/streaming/streaming.controller.c "static void shortcut_row_key(lv_event_t *e) {" \
      "case LV_KEY_UP:" "lv_group_focus_prev(group);"
 
+# --- a Settings window's X closes as Select comes up (rhoquinn8217, 2026-12-16) ---
+# ⓘ A line of ours in upstream's settings.controller.c, in place of upstream's
+# close. Taking upstream's back compiles, and Select on the X of Input, Host,
+# Experimental or USB Bridge closes the window as it goes down and opens it again
+# as it comes up: the row behind has the focus by then.
+in_order "a Settings window's X is not closed as Select goes down" \
+     src/app/ui/settings/settings.controller.c "static void on_detail_key(lv_event_t *e) {" \
+     "target == lv_msgbox_get_close_btn(controller->pane_mbox)) {" "/* This fork: not closed as Select goes down;"
+absent_in_function "... and upstream's close call does not come back in that function" \
+     src/app/ui/settings/settings.controller.c "static void on_detail_key(lv_event_t *e) {" \
+     "settings_request_close_pane_popup(controller);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

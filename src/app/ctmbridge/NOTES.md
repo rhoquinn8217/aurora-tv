@@ -701,3 +701,28 @@ again.
 
 **Merge guard:** "the wheel scrolls the list under the pointer, after upstream's game
 grid" and the two rules after it.
+
+## A Settings window's X closes as Select comes up
+
+**Where:** `src/app/ui/settings/settings.controller.c`, `on_detail_key()`, one line in
+place of upstream's close, in its branch for Select (`LV_KEY_ENTER`) on a window's X.
+
+The rows Input, Host, Experimental and USB Bridge open a window over Settings, with an X
+in its corner. Upstream closed it as Select went DOWN on the X (a pad's A, or Enter),
+which hands the keys back to Settings, where the row that opened the window still has the
+focus. LVGL clicks whatever has the focus as Select comes UP, so the same press opened the
+window again. rhoquinn8217, 2026-12-16, over a stream on the B4: "The x button in the
+corner doesn't work when you select it with the x button when I use the edge".
+
+This fork's line returns without closing, and the X's own click (LVGL's message-box
+close) closes the window as Select comes up, with nothing of the press left to land on the
+row. A pointer's click closed it that way already, and Back is unchanged: its release
+makes no click. It is the rule this fork's USB Bridge panel has followed since 2026-10-01
+(`ctm_close_key_cb` in `src/app/ui/streaming/ctm_panel.c`): nothing that hands the keys
+to another group acts on Select going down.
+
+Taking upstream's line back compiles, and Select on the X closes the window and opens it
+again.
+
+**Merge guard:** "a Settings window's X is not closed as Select goes down" and the rule
+after it.

@@ -667,7 +667,7 @@ static void on_detail_key(lv_event_t *e) {
                 }
                 if (controller->pane_mbox != NULL &&
                     target == lv_msgbox_get_close_btn(controller->pane_mbox)) {
-                    settings_request_close_pane_popup(controller);
+                    /* This fork: not closed as Select goes down; its own click closes it as Select comes up. Why: ctmbridge/NOTES.md, "A Settings window's X closes as Select comes up". */
                     return;
                 }
                 if (lv_obj_check_type(target, &lv_textarea_class)) {
