@@ -23,6 +23,7 @@
 #endif
 #include "input/tv_cursor.h"
 #include "input/touchpad_pointer.h"   /* the touchpad as the TV's mouse */
+#include "input/host_pointer.h"       /* a bridged device's mouse binding on the TV cursor */
 #include "input/mouse_seen.h"
 #include "input/overlay_volume.h"   /* the TV's volume from the right stick */
 #include "input/bridge_override.h"  /* the touchpad follows Virtual Mouse */
@@ -162,6 +163,9 @@ void bridge_app_started(app_t *app) {
      * not asked for since its pop-up went (rhoquinn8217, 2026-11-12). */
     bridge_set_shortcut_request(bridge_keyboard_bridged_shortcut);
 #endif
+    /* ⓘ Where a bridged device's mouse binding goes while its DS5-USBIP switch
+     * "Use TV cursor" is on (input/host_pointer.h). */
+    host_pointer_init();
 }
 
 void bridge_app_stopping(void) {
@@ -358,6 +362,10 @@ void bridge_app_events(app_t *app) {
                           (app->session == NULL || streaming_overlay_shown() || bridge_prompt_shown()) &&
                           !webos_popup_up());
     loop_watch_mark("touchpad_pointer_tick");
+    /* ⭐ A bridged device's mouse binding on the TV cursor: the TV cursor's on or
+     * off for DS5-USBIP, and what it sent since the last pass (input/host_pointer.h). */
+    host_pointer_tick();
+    loop_watch_mark("host_pointer_tick");
     /* ⓘ Upstream v1.2.9's touchpad tap-hold, for its touchpad mouse mode, runs
      * in app.c right after this. It reads the same SDL touchpad state the
      * gesture polls here; neither consumes events, so the two coexist.

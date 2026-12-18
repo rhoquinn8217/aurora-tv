@@ -135,4 +135,16 @@ bool touchpad_pointer_stream_tap(void);
 bool touchpad_pointer_stream_right_tap(void);
 bool touchpad_pointer_stream_press(bool *taken, bool left_button, bool down);
 
+/* ⭐ A BRIDGED DEVICE'S MOUSE BINDING ON THE TV CURSOR (rhoquinn8217, 2026-12-17;
+ * input/host_pointer.h). DS5-USBIP's "Use TV cursor" moves this cursor as the
+ * touchpad does: `touchpad_pointer_stream_host` by `dx`, `dy` of the host's
+ * pixels, which the stream's frame scales to the interface's, and the host is
+ * told the point; true when it was moved. `touchpad_pointer_stream_host_press`
+ * its buttons, as touchpad_pointer_stream_press takes the touchpad's, and a left
+ * press Aurora takes stays pressed for LVGL at least as long as a tap's click:
+ * DS5-USBIP's tap comes as a press and a release about 30 ms apart, two messages
+ * one pass of the app's loop can hand on together, and LVGL would read neither. */
+bool touchpad_pointer_stream_host(stream_input_t *input, int dx, int dy);
+bool touchpad_pointer_stream_host_press(bool *taken, bool left_button, bool down);
+
 #endif

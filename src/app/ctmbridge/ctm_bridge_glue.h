@@ -75,6 +75,17 @@ void bridge_set_overlay_request(void (*cb)(void));
 void bridge_set_shortcut_request(void (*cb)(char letter));
 void bridge_set_pointer_used_request(void (*cb)(void));
 
+/* ⭐ A bridged device's mouse binding on the TV cursor (2026-12-17,
+ * input/host_pointer.h). `bridge_set_tv_cursor`: the TV cursor is on or off,
+ * as the app has it now; each bridge's connection tells its listener. It only
+ * stores the value, so the app's loop calls it every pass.
+ * `bridge_set_host_pointer_request`: who is handed each of the listener's
+ * pointer messages, and one with everything 0 when a connection ends with a
+ * button held. `key` tells one bridge from another and is never read.
+ * ⚠️ Called on the bridge's connection thread. */
+void bridge_set_tv_cursor(bool on);
+void bridge_set_host_pointer_request(void (*cb)(const void *key, int dx, int dy, unsigned buttons, int wheel));
+
 /* Stop bridging: unplug all sessions and stop the keep-alive thread. Idempotent. */
 void ctm_bridge_stop(void);
 

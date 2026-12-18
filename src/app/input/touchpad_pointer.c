@@ -923,3 +923,34 @@ bool touchpad_pointer_stream_press(bool *taken, bool left_button, bool down) {
            (int) s_py);
     return true;
 }
+
+bool touchpad_pointer_stream_host(stream_input_t *input, int dx, int dy) {
+    if (input == NULL || input->session == NULL) {
+        return false;
+    }
+    const float screen_w = (float) lv_disp_get_hor_res(NULL);
+    const float screen_h = (float) lv_disp_get_ver_res(NULL);
+    /* The host's pixels, taken as the stream's: its size as asked of the host, which a
+     * virtual display of the host's is made at. ⛔ Not display_width: that is the
+     * window's, the interface's size, so a 4K stream on a 1080p interface would move
+     * twice as far as the PC's own pointer. */
+    const STREAM_CONFIGURATION *stream = &input->session->config.stream;
+    const float host_w = stream->width > 0 ? (float) stream->width : screen_w;
+    const float host_h = stream->height > 0 ? (float) stream->height : screen_h;
+    if (host_w < 1 || host_h < 1) {
+        return false;
+    }
+    return stream_move_by(input, (float) dx * screen_w / host_w, (float) dy * screen_h / host_h, "DS5-USBIP pointer");
+}
+
+bool touchpad_pointer_stream_host_press(bool *taken, bool left_button, bool down) {
+    if (!touchpad_pointer_stream_press(taken, left_button, down)) {
+        return false;
+    }
+    /* Held for LVGL at least a tap's click (the header): the tick lets it go. */
+    if (down && left_button) {
+        s_stream_tap_until = SDL_GetTicks() + TAP_CLICK_MS;
+        stream_press_update();
+    }
+    return true;
+}
