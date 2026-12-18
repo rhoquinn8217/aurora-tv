@@ -1137,16 +1137,20 @@ need "... and goes in on the next read" \
 # click on the card (R1 and End click it) goes off, compact, full in turn
 # (src/app/ui/streaming/bridge_overlay.c, bridge_overlay_stats_cycle). The card's title
 # says the state after its own word (2026-12-17: "Use, off, compact and full instead of
-# the 3 symbols"), in upstream's label. Taking upstream's line back compiles, and the
-# card pins and unpins again.
+# the 3 symbols"), in upstream's label; that evening in brackets and in colour ("Give
+# "off" a gray color. Give "compact" and "full" appropriate colors green and blue."), by
+# the label's recolour marks. Taking upstream's line back compiles, and the card pins
+# and unpins again.
 in_order "the Stats card goes off, compact, full in turn" \
      src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
      "streaming_controller_t *controller = lv_event_get_user_data(event);" "bridge_overlay_stats_cycle(controller, stats_bind);"
 absent_in_function "... and upstream's toggle of the pin does not come back there" \
      src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
      "streaming_set_stats_pinned(controller, !overlay_pinned);"
-need "the state's word goes after the Stats card's own" \
-     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s %s", s_stats_title, word);'
+need "the state's word goes after the Stats card's own, in brackets and in its colour" \
+     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_stats_colours\[state\], word);'
+need "... by the recolour marks of upstream's label" \
+     src/app/ui/streaming/bridge_overlay.c "lv_label_set_recolor(title, true);"
 need "... in upstream's one label in the small type on its card" \
      src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);"
 need_count "... and the card is filled while pinned, as upstream fills it as the menu opens and as the pin is set" \

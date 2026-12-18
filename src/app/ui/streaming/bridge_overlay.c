@@ -203,9 +203,14 @@ static void desktop_badge_create(lv_obj_t *card) {
  * this fork's violet. The check it had earlier that day is gone.
  * ⭐ THE STATE IN WORDS, AFTER THE CARD'S OWN (2026-12-17: "I want to use actual text
  * instead of the symbols. Use, off, compact and full instead of the 3 symbols"): "Stats
- * off", "Stats compact", "Stats full", in upstream's label itself, so the type, the colour
- * and the "..." of a title too long are upstream's. The day before, a symbol was drawn
- * after the words (a circle crossed out, and the two marks of the panel's switch).
+ * off", "Stats compact", "Stats full", in upstream's label itself, so the type and the
+ * "..." of a title too long are upstream's. The day before, a symbol was drawn after the
+ * words (a circle crossed out, and the two marks of the panel's switch).
+ * ⭐ IN BRACKETS AND IN COLOUR (2026-12-17, the evening: "Put the off, compact and full in
+ * parens. Give "off" a gray color. Give "compact" and "full" appropriate colors green and
+ * blue."): "Stats (off)" grey, "(compact)" green, "(full)" blue, the brackets in the
+ * word's colour, by the label's own recolour marks (s_stats_colours). Light shades: while
+ * pinned the card is filled in this fork's violet, and darker ones would read poorly on it.
  * ⓘ READ OFF THE STATS AS THEY ARE, so every other way they change shows too (the pin
  * and the switch on the panel, Settings' "Compact stats", upstream's toggle of the pin):
  * the words are put on the label again, on the timer above, whenever it holds others.
@@ -222,6 +227,25 @@ typedef enum {
  * are (bridge_overlay_cards_create). */
 static char s_stats_title[48];
 static const char *s_stats_words[3];
+
+/* Each state's colour, as LVGL's recolour marks want it (six hex digits, no "#"). */
+static const char *const s_stats_colours[3] = {
+    [STATS_OFF] = "9CA3AF",     /* grey: upstream's own, its menu's captions */
+    [STATS_COMPACT] = "4ADE80", /* green */
+    [STATS_FULL] = "93C5FD",    /* blue */
+};
+
+/* Text put outside a recolour mark as it reads: a "#" in it written twice, as LVGL wants. */
+static void recolour_plain(char *out, size_t size, const char *text) {
+    size_t n = 0;
+    for (; text != NULL && *text != '\0' && n + 2 < size; text++) {
+        if (*text == '#') {
+            out[n++] = '#';
+        }
+        out[n++] = *text;
+    }
+    out[n] = '\0';
+}
 
 static stats_state_t stats_state(const streaming_controller_t *controller) {
     /* Pinned as upstream tells it (streaming_set_stats_pinned): on the top layer. */
@@ -244,20 +268,26 @@ static lv_obj_t *card_title(lv_obj_t *card) {
     return NULL;
 }
 
-/* The card's words as its state wants them, a space after upstream's own: put on its
- * label whenever the label holds others. On the timer above, and at once after a click
- * (bridge_overlay_stats_cycle). */
+/* The card's words as its state wants them, in brackets and its colour after upstream's
+ * own: put on its label whenever the label holds others. On the timer above, and at once
+ * after a click (bridge_overlay_stats_cycle). */
 static void stats_look(void) {
     if (s_controller == NULL || s_controller->stats_btn == NULL || s_stats_title[0] == '\0') {
         return;
     }
     lv_obj_t *title = card_title(s_controller->stats_btn);
-    const char *word = s_stats_words[stats_state(s_controller)];
+    const stats_state_t state = stats_state(s_controller);
+    const char *word = s_stats_words[state];
     if (title == NULL || word == NULL) {
         return;
     }
-    char wanted[96];
-    snprintf(wanted, sizeof(wanted), "%s %s", s_stats_title, word);
+    char plain[96];
+    recolour_plain(plain, sizeof(plain), s_stats_title);
+    char wanted[160];
+    snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_stats_colours[state], word);
+    if (!lv_label_get_recolor(title)) {
+        lv_label_set_recolor(title, true);
+    }
     const char *now = lv_label_get_text(title);
     if (now == NULL || strcmp(now, wanted) != 0) {
         lv_label_set_text(title, wanted);

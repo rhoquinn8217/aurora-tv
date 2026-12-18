@@ -757,11 +757,20 @@ fill while pinned, in this fork's violet.
 rhoquinn8217, 2026-12-17: "I want to use actual text instead of the symbols. Use, off,
 compact and full instead of the 3 symbols." So the card's title says the state after
 its own word: "Stats off", "Stats compact", "Stats full". The words go into upstream's
-label itself (its one label in the small type), so the type, the colour and the "..." of
-a title too long stay upstream's; upstream's word is read off the label as the menu is
-made, and the three are translated once per menu, as this fork's other card words are.
-The day before, a symbol was drawn after the title instead: a circle crossed out, and
-the two marks of the panel's switch.
+label itself (its one label in the small type), so the type and the "..." of a title
+too long stay upstream's; upstream's word is read off the label as the menu is made, and
+the three are translated once per menu, as this fork's other card words are. The day
+before, a symbol was drawn after the title instead: a circle crossed out, and the two
+marks of the panel's switch.
+
+rhoquinn8217, 2026-12-17, the evening: "Put the off, compact and full in parens. Give
+"off" a gray color. Give "compact" and "full" appropriate colors green and blue." So the
+word goes in brackets, in its colour with the brackets: "Stats (off)" grey (`#9CA3AF`,
+upstream's own grey for its menu's captions), "(compact)" green (`#4ADE80`), "(full)"
+blue (`#93C5FD`), by LVGL's recolour marks on upstream's label (`lv_label_set_recolor`;
+a "#" in upstream's word is written twice, as LVGL wants). Light shades, because while
+the stats are pinned the card is filled in this fork's violet, and darker ones would read
+poorly on it.
 
 What the card shows is read off the stats as they are, so the other ways to change them
 show too: the pin and the switch on the panel, Settings, and upstream's own toggle of
