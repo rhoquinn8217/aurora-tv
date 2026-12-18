@@ -798,8 +798,8 @@ need "... with the menu aside while it is up" \
      src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(true);"
 need "... and back as it closes" \
      src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(false);"
-need "Desktop Mode's list keeps off the wider menu" \
-     src/app/ui/streaming/lock_numpad.c "\*x = list_off_menu(\*x, (lv_coord_t) (stats.x2 + 1));"
+# ⓘ Desktop Mode's list kept off the wider menu here from 2026-12-15 until 2026-12-18,
+# when it left the menu ("Desktop Mode's list over the stream", below).
 # ⓘ Which rests on upstream showing its menu at every opening: ours hides the menu's
 # dock under its page, and puts it back only as the page closes.
 in_order "upstream shows its menu's dock at every opening" \
@@ -1208,9 +1208,41 @@ need_count "... and its controller only to turn it over" \
 # the setting. It rests on upstream drawing a mark of the panel white while it is on.
 in_order "the compact switch is white while Compact stats is on" \
      src/app/ui/streaming/streaming.view.c "static lv_obj_t *stats_header_buttons(" \
-     "controller->stats_pin = stats_header_btn(" "bridge_overlay_stats_switch(controller->stats_compact_btn);"
+     "controller->stats_pin = stats_header_btn(" "bridge_overlay_stats_buttons(controller->stats_compact_btn, controller->stats_pin);"
 need "... as upstream draws a mark of the panel white while it is on" \
      src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);"
+# (rhoquinn8217, 2026-12-18) "the full button when the stats are in compact mode is a red
+# button like the pin button however it shouldn't be. The pin button should be red": in
+# the bar the theme gave the switch that is on a red box. And "During the stream there
+# should be no purple hallows": upstream's switch focuses its new switch outside any
+# input, which this LVGL rings as the keypad's focus. Both through the same line, in a
+# file of ours.
+need "... with no red box behind it in the bar" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_set_style_bg_opa(compact_btn, LV_OPA_TRANSP, LV_STATE_CHECKED);"
+need "... and no violet ring on the switch over the stream" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(compact_btn, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
+need "... nor on the pin" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(pin, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
+need "... nor put back as the menu closes" \
+     src/app/ui/streaming/bridge_overlay.c "if (key_focus && streaming_overlay_shown()) {"
+
+# --- Desktop Mode's list over the stream (rhoquinn8217, 2026-12-18) ---
+# "Lets not show the Desktop Mode Legend when the streaming overlay is open", "Lets move
+# the Desktop Mode Key over the stream to the right side if gui now has the stats on the
+# left side", and "change the "Hide" button on the Desktop Mode Legend to a pin icon like
+# the full stats has", with "yes" to the pin in the sign-in and User Account Control lists
+# too. In a file of ours (src/app/ui/streaming/lock_numpad.c). It rests on upstream's
+# menu blocking the input while it is open, which is what takes every list down then.
+need "Desktop Mode's list is not in the menu: a list shows only while nothing blocks the input" \
+     src/app/ui/streaming/lock_numpad.c "const bool showing = up && !lock_keys_list_hidden();"
+need "... as upstream's menu blocks the input while it is open" \
+     src/app/ui/root.c "return streaming_overlay_shown() || streaming_soft_keyboard_shown()"
+need "Desktop Mode's list is at the top right" \
+     src/app/ui/streaming/lock_numpad.c "lv_disp_get_hor_res(NULL) - NUMPAD_MARGIN_X - width"
+need "... under the stats bar where the bar reaches it" \
+     src/app/ui/streaming/lock_numpad.c "if (stats_up && stats.x2 >= \*x && stats.x1 < \*x + width) {"
+need "a pin in Hide's place, in all three lists" \
+     src/app/ui/streaming/lock_numpad.c "s_hide = pin_create(heading);"
 
 # --- The Shortcuts page's back button (rhoquinn8217, 2026-12-16) ---
 # "shortcuts should have a back button like the bluetooth panel". A line of ours in

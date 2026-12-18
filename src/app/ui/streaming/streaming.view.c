@@ -386,7 +386,7 @@ static lv_obj_t *stats_header_buttons(lv_obj_t *parent, streaming_controller_t *
     controller->stats_compact_btn = stats_header_btn(row, controller, compact ? MAT_SYMBOL_OPEN_IN_FULL
                                                                               : MAT_SYMBOL_CLOSE_FULLSCREEN);
     controller->stats_pin = stats_header_btn(row, controller, MAT_SYMBOL_PUSH_PIN);
-    bridge_overlay_stats_switch(controller->stats_compact_btn);   /* This fork: white while "Compact stats" is on. Why: ctmbridge/NOTES.md, "The compact switch's colour". */
+    bridge_overlay_stats_buttons(controller->stats_compact_btn, controller->stats_pin);   /* This fork: the switch white while "Compact stats" is on, no red box in the bar, no ring over the stream. Why: ctmbridge/NOTES.md, "The compact switch's colour". */
     return row;
 }
 

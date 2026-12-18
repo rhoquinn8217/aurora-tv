@@ -525,11 +525,12 @@ function, 38 where it has 30. Upstream's floor of 260 units stays. Everything
 of upstream's that asks the function follows, the menu itself and the compact
 stats bar, which stops where the menu starts.
 
-What it costs: less of the game shows beside the menu while it is open. And on
-a 16:9 screen the stats panel, the list of what a controller does in Desktop
-Mode and the menu are together a little wider than the screen, so with the menu
-open that list gives up its gap and moves left (`list_off_menu` in
-`ui/streaming/lock_numpad.c`).
+What it costs: less of the game shows beside the menu while it is open. From
+2026-12-15 until 2026-12-18 the list of what a controller does in Desktop Mode
+stood in the menu beside the stats, and on a 16:9 screen the three were a little
+wider than the screen, so that list moved left to keep off the menu's cards. No
+list is in the menu since then, and Desktop Mode's is at the top right
+(`ui/streaming/lock_numpad.c`, a file of ours).
 
 A page may be wider than the menu, where what it shows needs the room
 (rhoquinn8217, 2026-12-15: "A reason why the menu can't be a stretch longer
@@ -602,14 +603,35 @@ switch was always grey.
 
 rhoquinn8217, 2026-12-16, of the switch: "when switch one is clicked, can you make
 symbol white instead of gray?" So the switch is on while "Compact stats" is, white
-as the pin is while pinned (`bridge_overlay_stats_switch()` in
+as the pin is while pinned (`bridge_overlay_stats_buttons()` in
 `ui/streaming/bridge_overlay.c`). With the menu open the panel is always the full
 one ("The stats while the menu is open"), so there the colour is what says whether
 the stats are the bar while playing.
 
-Taking upstream's line back compiles: the switch is grey whatever the setting.
+In the bar the switch then came out on a red box. Upstream gives its two marks no
+box in the bar, and for a button that is on it sets nothing, so the theme's look for
+a button that is on shows: the red of LVGL's default theme, which is the parent of
+this app's. The pin is red there for the same reason while pinned. rhoquinn8217,
+2026-12-18: "the full button when the stats are in compact mode is a red button like
+the pin button however it shouldn't be. The pin button should be red". So the bar's
+switch has nothing behind its mark while it is on: white, with no box. The pin keeps
+its red.
 
-**Merge guard:** "the compact switch is white while Compact stats is on".
+And the same day: "During the stream the stats compact/full and pin buttons get a
+purple halo that lingers. During the stream there should be no purple hallows."
+Upstream's switch builds the panel again and focuses the new switch, outside any
+input. This app's LVGL gives a focus set outside input the focus of the group's
+input, the keypad, and with it the theme's violet ring ("A focused button's ring"),
+which then stayed over the stream until something else took the focus. Upstream's
+comment there says the opposite, true of other LVGL builds. So the two marks take
+no keypad ring while the menu is closed: a focus on either clears it as it comes.
+In the menu the ring is as it was, the keys' way around the panel.
+
+Taking upstream's line back compiles: the switch is grey whatever the setting, red
+in the bar when it is on, and a violet ring stays on it over the stream.
+
+**Merge guard:** "the compact switch is white while Compact stats is on" and the
+rules after it.
 
 ## The Shortcuts page's back button
 

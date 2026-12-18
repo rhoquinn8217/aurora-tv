@@ -81,8 +81,17 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
  * "when switch one is clicked, can you make symbol white instead of gray?"): upstream
  * draws the two marks of its stats panel at half strength unless they are on, and only
  * the pin is ever on, while the stats are pinned. The switch is on now while the setting
- * is, and white as the pin is. For upstream's switch, just made. */
-void bridge_overlay_stats_switch(lv_obj_t *button);
+ * is, and white as the pin is.
+ * ⭐ WITH NO RED BOX BEHIND IT IN THE BAR (rhoquinn8217, 2026-12-18: "the full button when
+ * the stats are in compact mode is a red button like the pin button however it shouldn't
+ * be. The pin button should be red"): in the bar upstream leaves the look of a button that
+ * is on to the theme, which gives it a red box. The pin keeps it.
+ * ⭐ AND NO VIOLET RING ON EITHER WHILE THE MENU IS CLOSED (rhoquinn8217, 2026-12-18:
+ * "During the stream there should be no purple hallows"): upstream's switch builds the
+ * panel again and focuses the new switch outside any input, and this LVGL gives such a
+ * focus the keypad's ring, which then stayed over the stream. In the menu the ring stays.
+ * For upstream's two buttons, just made. */
+void bridge_overlay_stats_buttons(lv_obj_t *compact_btn, lv_obj_t *pin);
 
 /* ⭐ THE STATS CARD'S THREE STATES (rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It
  * should cycle through 3 states, off, compact stats and full stats."): what a click on

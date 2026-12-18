@@ -756,17 +756,35 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
     if (on_switch || on_pin) {
         lv_obj_t *again = on_switch ? controller->stats_compact_btn : controller->stats_pin;
         lv_group_focus_obj(again);
-        if (key_focus) {
+        /* The ring again only in the menu: none over the stream (bridge_overlay_stats_buttons). */
+        if (key_focus && streaming_overlay_shown()) {
             lv_obj_add_state(again, LV_STATE_FOCUS_KEY);
         }
     }
     streaming_refresh_stats();
 }
 
-void bridge_overlay_stats_switch(lv_obj_t *button) {
-    if (button != NULL && app_configuration->show_stats_compact) {
-        lv_obj_add_state(button, LV_STATE_CHECKED);
+/* A focus on one of the two while the menu is closed: no keypad ring. The why is in the
+ * header. */
+static void stats_button_focused(lv_event_t *event) {
+    if (!streaming_overlay_shown()) {
+        lv_obj_clear_state(lv_event_get_current_target(event), LV_STATE_FOCUS_KEY);
     }
+}
+
+void bridge_overlay_stats_buttons(lv_obj_t *compact_btn, lv_obj_t *pin) {
+    if (compact_btn == NULL || pin == NULL) {
+        return;
+    }
+    if (app_configuration->show_stats_compact) {
+        lv_obj_add_state(compact_btn, LV_STATE_CHECKED);
+    }
+    if (bridge_overlay_stats_compact()) {
+        /* The bar's switch, on: nothing behind its mark, as with the menu's full panel. */
+        lv_obj_set_style_bg_opa(compact_btn, LV_OPA_TRANSP, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(compact_btn, stats_button_focused, LV_EVENT_FOCUSED, NULL);
+    lv_obj_add_event_cb(pin, stats_button_focused, LV_EVENT_FOCUSED, NULL);
 }
 
 void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller)) {
@@ -792,7 +810,7 @@ void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)
      * one whatever the setting, and nothing is built again. */
     bridge_overlay_stats_reshape(controller, bind);
     /* The switch on the panel says the setting by its colour, and is only set so as it is
-     * built (bridge_overlay_stats_switch). */
+     * built (bridge_overlay_stats_buttons). */
     if (controller->stats_compact_btn != NULL) {
         if (app_configuration->show_stats_compact) {
             lv_obj_add_state(controller->stats_compact_btn, LV_STATE_CHECKED);

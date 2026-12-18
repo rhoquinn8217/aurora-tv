@@ -350,14 +350,15 @@ static void cmd_ui(control_job_t *job)
 /* What the screen shows over a locked Windows (ui/streaming/lock_numpad.h), and a
  * count of what was typed, never what. `ps`, `xbox` or `auto` sets whose marks it
  * draws, for a picture of the set not in hand; not saved. `hide` (or `close`, its old
- * name) does what a click on the Hide button does: the list hidden. `ok` and `cancel`
+ * name) does what a click on the list's pin does (its Hide button's until 2026-12-18): the
+ * list hidden; `hide=` in the reply says whether the pin is up. `ok` and `cancel`
  * answer the question Options held 2 s raises, as its buttons do; OK turns these
  * controls off until the next lock or prompt, or Desktop Mode off. */
 static void cmd_numpad(control_job_t *job, const char *args)
 {
     if (args != NULL && (strcasecmp(args, "hide") == 0 || strcasecmp(args, "close") == 0)) {
         if (!lock_numpad_hide_up()) {
-            reply(job, "ERR the Hide button is not up\n");
+            reply(job, "ERR the list's pin is not up\n");
             return;
         }
         lock_numpad_hide_click();
