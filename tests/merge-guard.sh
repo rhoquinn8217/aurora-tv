@@ -1153,8 +1153,23 @@ need "... by the recolour marks of upstream's label" \
      src/app/ui/streaming/bridge_overlay.c "lv_label_set_recolor(title, true);"
 need "... in upstream's one label in the small type on its card" \
      src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);"
-need_count "... and the card is filled while pinned, as upstream fills it as the menu opens and as the pin is set" \
-     src/app/ui/streaming/streaming.controller.c "lv_obj_add_state(controller->stats_btn, LV_STATE_CHECKED);" 2
+# Since late that day the card is never filled ("go with A, no fill on the stats card"):
+# upstream still checks it while pinned, and the colours for checked are its plain ones.
+need "... and the card is never filled: its word says the state" \
+     src/app/ui/streaming/bridge_overlay.c 'lv_obj_set_style_bg_color(theirs\[i\], fill ? CARD_ON : CARD_BG, LV_STATE_CHECKED);'
+
+# --- What our cards say (rhoquinn8217, 2026-12-17, late) ---
+# "the check and the purple fill seem redundant": Desktop Mode's card keeps its colour
+# while on, and its check says it. "should we add ... (online)/(offline) status to the
+# USB Bridge button similar to the stats button. offline being red and online being
+# green?": the USB Bridge card says its server's state after its words, off the flags
+# its panel reads. Both in a file of ours (src/app/ui/streaming/bridge_overlay.c).
+need "Desktop Mode's card is not filled while it is on: its check says it" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_set_style_bg_color(card, CARD_BG, LV_STATE_CHECKED);"
+need "the USB Bridge card says its server's state after its words, in brackets and in colour" \
+     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_usb_colours\[state\], s_usb_words\[state\]);'
+need "... asked on the cards' timer" \
+     src/app/ui/streaming/bridge_overlay.c "    usb_bridge_look();"
 
 # --- The stats in full while the menu is open (rhoquinn8217, 2026-12-16) ---
 # "I don't want the stats to show up over the menu when it's turned on. It should remain

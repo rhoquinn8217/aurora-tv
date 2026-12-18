@@ -751,8 +751,8 @@ off, compact stats and full stats. Lets not use the check to show it's on or off
 Instead Append the title of the button to change based on the it's current state". So a
 click goes off, compact, full, off (`bridge_overlay_stats_cycle()`): compact turns the
 setting on and pins the stats, full turns it off, off unpins them. The check this fork
-drew on the card while pinned, earlier the same day, is gone. The card keeps upstream's
-fill while pinned, in this fork's violet.
+drew on the card while pinned, earlier the same day, is gone. Until late on 2026-12-17
+the card kept upstream's fill while pinned, in this fork's violet (below).
 
 rhoquinn8217, 2026-12-17: "I want to use actual text instead of the symbols. Use, off,
 compact and full instead of the 3 symbols." So the card's title says the state after
@@ -769,8 +769,14 @@ word goes in brackets, in its colour with the brackets: "Stats (off)" grey (`#9C
 upstream's own grey for its menu's captions), "(compact)" green (`#4ADE80`), "(full)"
 blue (`#93C5FD`), by LVGL's recolour marks on upstream's label (`lv_label_set_recolor`;
 a "#" in upstream's word is written twice, as LVGL wants). Light shades, because while
-the stats are pinned the card is filled in this fork's violet, and darker ones would read
-poorly on it.
+the stats were pinned the card was filled in this fork's violet.
+
+rhoquinn8217, later that night, of the green and the blue on the violet: "blue and green
+are kind of off against the purple". Of three pictures (as it was; no fill; a fill in the
+state's colour with a white word): "go with A, no fill on the stats card". So the card
+keeps its colour in every state (the checked states get upstream's plain colours) and the
+word alone says which; the blue is a deeper one (`#60A5FA`) now that it sits on the dark
+card. Green and violet clash at any shade, and blue blurs into violet.
 
 What the card shows is read off the stats as they are, so the other ways to change them
 show too: the pin and the switch on the panel, Settings, and upstream's own toggle of

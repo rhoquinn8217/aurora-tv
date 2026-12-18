@@ -68,6 +68,7 @@ static void open_bt_devices(lv_event_t *event);
 static void toggle_desktop_mode(lv_event_t *event);
 static void desktop_look(void);
 static void stats_look(void);
+static void usb_bridge_look(void);
 
 /* ⭐ DS5-USBIP IS FADED WHILE NOTHING IS BRIDGED, AND STILL SELECTABLE
  * (rhoquinn8217, 2026-10-02). Faded, as the USB Bridge panel greys a button it
@@ -105,9 +106,11 @@ static void ds5usbip_tick(lv_timer_t *timer) {
     if (ready >= 0) {
         ds5usbip_look(ready == 0);
     }
-    /* And Desktop Mode's check and the Stats card's state, on the same timer (below). */
+    /* And Desktop Mode's check, the Stats card's state and the USB Bridge card's, on the
+     * same timer (below). */
     desktop_look();
     stats_look();
+    usb_bridge_look();
 }
 
 /* ⭐ A CHECK ON DESKTOP MODE WHILE IT IS ON (rhoquinn8217, 2026-11-11: "replace the full
@@ -117,8 +120,10 @@ static void ds5usbip_tick(lv_timer_t *timer) {
  * and of three pictures, B: a small white circle with a green check on the button's top
  * right corner, and nothing while it is off).
  * ⭐ On a card since 2026-12-13 it sits inside the corner, where upstream's cards name
- * their button, at that mark's size; and the card is filled while Desktop Mode is on,
- * as upstream fills its Stats card while the stats are pinned.
+ * their button, at that mark's size. Until 2026-12-17 the card was also filled while
+ * Desktop Mode was on, as upstream fills its Stats card while the stats are pinned.
+ * ⭐ NO FILL (2026-12-17, late: "the check and the purple fill seem redundant", as the
+ * Stats card lost its fill the same hour): the check alone says it (card_create).
  * ⓘ Asked with DS5-USBIP's look, four times a second, so every way Desktop Mode is
  * switched (its card, a pop-up, the control port) shows, with no hook in each.
  * ⓘ The badge is a child of the card that takes no focus and no click. */
@@ -199,8 +204,7 @@ static void desktop_badge_create(lv_obj_t *card) {
  * them, and the panel's shape is the setting "Compact stats". Here a click on the card
  * (R1 and a keyboard's End click it) goes off, compact, full, off: compact pins the bar,
  * full pins the full panel, off unpins them (bridge_overlay_stats_cycle, one line in
- * upstream's handler). The card keeps upstream's fill while the stats are pinned, in
- * this fork's violet. The check it had earlier that day is gone.
+ * upstream's handler). The check it had earlier that day is gone.
  * ⭐ THE STATE IN WORDS, AFTER THE CARD'S OWN (2026-12-17: "I want to use actual text
  * instead of the symbols. Use, off, compact and full instead of the 3 symbols"): "Stats
  * off", "Stats compact", "Stats full", in upstream's label itself, so the type and the
@@ -209,8 +213,13 @@ static void desktop_badge_create(lv_obj_t *card) {
  * ⭐ IN BRACKETS AND IN COLOUR (2026-12-17, the evening: "Put the off, compact and full in
  * parens. Give "off" a gray color. Give "compact" and "full" appropriate colors green and
  * blue."): "Stats (off)" grey, "(compact)" green, "(full)" blue, the brackets in the
- * word's colour, by the label's own recolour marks (s_stats_colours). Light shades: while
- * pinned the card is filled in this fork's violet, and darker ones would read poorly on it.
+ * word's colour, by the label's own recolour marks (s_stats_colours).
+ * ⭐ NO FILL WHILE PINNED (2026-12-17, late: "go with A, no fill on the stats card", of
+ * three pictures: as it was, no fill, and a fill in the state's colour; asked about with
+ * "blue and green are kind of off against the purple"): until then the card was filled in
+ * this fork's violet while pinned, as upstream fills it. Now it keeps its colour in every
+ * state and the word alone says which; the blue is a deeper one (60A5FA) than the light
+ * shade the violet needed (93C5FD).
  * ⓘ READ OFF THE STATS AS THEY ARE, so every other way they change shows too (the pin
  * and the switch on the panel, Settings' "Compact stats", upstream's toggle of the pin):
  * the words are put on the label again, on the timer above, whenever it holds others.
@@ -232,7 +241,7 @@ static const char *s_stats_words[3];
 static const char *const s_stats_colours[3] = {
     [STATS_OFF] = "9CA3AF",     /* grey: upstream's own, its menu's captions */
     [STATS_COMPACT] = "4ADE80", /* green */
-    [STATS_FULL] = "93C5FD",    /* blue */
+    [STATS_FULL] = "60A5FA",    /* blue */
 };
 
 /* Text put outside a recolour mark as it reads: a "#" in it written twice, as LVGL wants. */
@@ -255,7 +264,8 @@ static stats_state_t stats_state(const streaming_controller_t *controller) {
     return app_configuration->show_stats_compact ? STATS_COMPACT : STATS_FULL;
 }
 
-/* Upstream's words on its card (its dock_card): the one label in the small type. */
+/* A card's words: the one label in the small type, on upstream's cards (its dock_card)
+ * and on ours (card_create). */
 static lv_obj_t *card_title(lv_obj_t *card) {
     const lv_font_t *small = lv_theme_get_font_small(card);
     const uint32_t count = lv_obj_get_child_cnt(card);
@@ -294,6 +304,79 @@ static void stats_look(void) {
     }
 }
 
+/* ⭐ THE USB BRIDGE CARD SAYS ITS SERVER'S STATE (rhoquinn8217, 2026-12-17, late: "should
+ * we add ... (online)/(offline) status to the USB Bridge button similar to the stats
+ * button. offline being red and online being green?"): "USB Bridge (online)" in green,
+ * "(offline)" in red, after the card's own words as the Stats card's state is. The USB
+ * Bridge panel's other two states read "(locked)" (Windows is locked on the PC) and
+ * "(update)" (one side needs it; the panel says which), red as they are there; and
+ * until the first answer the card has no word, as the panel says "N/A". Read off the
+ * same flags the panel reads (ctm_bridge_agent_*), in the panel's order, on the timer
+ * above. ⓘ The green is the Stats card's, and the red as light, for the dark card. */
+typedef enum {
+    USB_CARD_UNKNOWN = 0,
+    USB_CARD_ONLINE,
+    USB_CARD_OFFLINE,
+    USB_CARD_LOCKED,
+    USB_CARD_UPDATE,
+    USB_CARD_STATES,
+} usb_state_t;
+
+/* The card's label, its own words as made ("USB Bridge", translated), the states' words
+ * (translated once per menu) and what was last put on the label. */
+static lv_obj_t *s_usb_label = NULL;
+static char s_usb_title[48];
+static const char *s_usb_words[USB_CARD_STATES];
+static char s_usb_shown[160];
+
+static const char *const s_usb_colours[USB_CARD_STATES] = {
+    [USB_CARD_ONLINE] = "4ADE80",  /* green */
+    [USB_CARD_OFFLINE] = "F87171", /* red */
+    [USB_CARD_LOCKED] = "F87171",
+    [USB_CARD_UPDATE] = "F87171",
+};
+
+static usb_state_t usb_state(void) {
+    if (!ctm_bridge_agent_probed()) {
+        return USB_CARD_UNKNOWN;
+    }
+    if (!ctm_bridge_agent_online()) {
+        return USB_CARD_OFFLINE;
+    }
+    if (ctm_bridge_agent_locked()) {
+        return USB_CARD_LOCKED;
+    }
+    const ctm_bridge_compat_t compat = ctm_bridge_agent_compat();
+    if (compat == CTM_BRIDGE_COMPAT_UPDATE_PC || compat == CTM_BRIDGE_COMPAT_UPDATE_TV) {
+        return USB_CARD_UPDATE;
+    }
+    return USB_CARD_ONLINE;
+}
+
+/* ⓘ Compared with what was last put on the label, so it is set only on a change. */
+static void usb_bridge_look(void) {
+    if (s_usb_label == NULL || s_usb_title[0] == '\0') {
+        return;
+    }
+    const usb_state_t state = usb_state();
+    char plain[96];
+    recolour_plain(plain, sizeof(plain), s_usb_title);
+    char wanted[160];
+    if (state == USB_CARD_UNKNOWN || s_usb_words[state] == NULL) {
+        snprintf(wanted, sizeof(wanted), "%s", plain);
+    } else {
+        snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_usb_colours[state], s_usb_words[state]);
+    }
+    if (strcmp(s_usb_shown, wanted) == 0) {
+        return;
+    }
+    snprintf(s_usb_shown, sizeof(s_usb_shown), "%s", wanted);
+    if (!lv_label_get_recolor(s_usb_label)) {
+        lv_label_set_recolor(s_usb_label, true);
+    }
+    lv_label_set_text(s_usb_label, wanted);
+}
+
 /* Everything kept about a streaming screen goes with it, the timer first, or it would
  * fire at freed cards. ⓘ On the DS5-USBIP card's own delete: the four go together. */
 static void cards_deleted(lv_event_t *event) {
@@ -310,6 +393,9 @@ static void cards_deleted(lv_event_t *event) {
     s_desktop_badge = NULL;
     s_desktop_shown = -1;
     s_stats_title[0] = '\0';
+    s_usb_label = NULL;
+    s_usb_title[0] = '\0';
+    s_usb_shown[0] = '\0';
     s_cards = NULL;
     s_controller = NULL;
 }
@@ -491,9 +577,12 @@ static lv_obj_t *card_create(streaming_controller_t *controller, lv_obj_t *cards
     lv_obj_set_style_pad_hor(card, CARD_PAD_SIDE, 0);
     lv_obj_set_style_bg_color(card, CARD_BG, 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(card, CARD_ON, LV_STATE_CHECKED);
+    /* ⭐ On or off, the card keeps its colour (2026-12-17, late: "the check and the purple
+     * fill seem redundant"): Desktop Mode's check says it is on. Set for the checked
+     * states too, so the theme's colour for a checked button does not show instead. */
+    lv_obj_set_style_bg_color(card, CARD_BG, LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(card, CARD_BG_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(card, CARD_ON, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_color(card, CARD_BG_FOCUS, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
 
     if (symbol != NULL) {
         lv_obj_t *icon = lv_label_create(card);
@@ -531,6 +620,15 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
      * menu it opens over. */
     lv_obj_t *usb_bridge = card_create(controller, cards, MAT_SYMBOL_SPORTS_ESPORTS, locstr("USB Bridge"));
     lv_obj_add_event_cb(usb_bridge, ctm_panel_open, LV_EVENT_CLICKED, controller);
+    /* Its words as made, before its server's state goes after them (usb_bridge_look,
+     * from the timer's first tick below). */
+    s_usb_label = card_title(usb_bridge);
+    s_usb_shown[0] = '\0';
+    snprintf(s_usb_title, sizeof(s_usb_title), "%s", s_usb_label != NULL ? lv_label_get_text(s_usb_label) : "");
+    s_usb_words[USB_CARD_ONLINE] = locstr("online");
+    s_usb_words[USB_CARD_OFFLINE] = locstr("offline");
+    s_usb_words[USB_CARD_LOCKED] = locstr("locked");
+    s_usb_words[USB_CARD_UPDATE] = locstr("update");
 
     /* ⭐ DS5-USBIP, after USB Bridge and hidden with it. ⓘ It stands where the
      * Bridge Override switch stood until 2026-10-01, at rhoquinn8217's word; the
@@ -565,16 +663,19 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
     lv_obj_move_to_index(ds5usbip, 2);
     lv_obj_move_to_index(bluetooth, 3);
 
-    /* Upstream's two that stay: the same height, the same colour when on, and after
-     * these four in the focus order, which is the order of joining. */
+    /* Upstream's two that stay: the same height, and after these four in the focus order,
+     * which is the order of joining. Shortcuts is filled in this fork's violet while its
+     * list is open; Stats is never filled, its word says its state (2026-12-17, late: "go
+     * with A, no fill on the stats card"; the colours as upstream's for the rest). */
     lv_obj_t *theirs[] = {controller->shortcuts_btn, controller->stats_btn};
     for (size_t i = 0; i < sizeof(theirs) / sizeof(theirs[0]); i++) {
         if (theirs[i] == NULL) {
             continue;
         }
+        const bool fill = theirs[i] != controller->stats_btn;
         lv_obj_set_height(theirs[i], card_height());
-        lv_obj_set_style_bg_color(theirs[i], CARD_ON, LV_STATE_CHECKED);
-        lv_obj_set_style_bg_color(theirs[i], CARD_ON, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
+        lv_obj_set_style_bg_color(theirs[i], fill ? CARD_ON : CARD_BG, LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(theirs[i], fill ? CARD_ON : CARD_BG_FOCUS, LV_STATE_CHECKED | LV_STATE_FOCUS_KEY);
         lv_group_remove_obj(theirs[i]);
         lv_group_add_obj(controller->group, theirs[i]);
     }
