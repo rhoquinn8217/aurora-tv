@@ -30,6 +30,7 @@
 #include "stream/embed_wrapper.h"
 #include "profile/profile_manager.h"
 #include "util/log_overlay.h"
+#include "input/input_gamepad.h"
 
 #if TARGET_WEBOS
 #include "platform/webos/steam_ble.h"
@@ -391,6 +392,7 @@ void app_process_events(app_t *app) {
     bridge_app_events(app);
     if (app->session != NULL) {
         session_update_touchpad_tap_hold(app->session);
+        app_input_gamepad_haptics_tick(&app->input);
     }
     loop_watch_mark("the touchpad's tap hold");   /* This fork: input/loop_watch.h. */
 }

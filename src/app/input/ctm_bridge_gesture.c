@@ -24,6 +24,7 @@
 #include "ctm_bridge_gesture.h"
 #include "auto_bridge.h"
 #include "bridge_keyboard.h"
+#include "bridge_pad_audio.h"
 #include "app.h"   /* app_configuration, for the bridge_enable switch */
 #include "stream/session.h"
 #include "stream/input/lock_keys.h"
@@ -1067,6 +1068,19 @@ static void gesture_moonlight_forget_leaving(watched_t *w) {
     w->excluded_slot1 = 0;
 }
 
+/* The app's own record of the controller, which upstream's per-pad state hangs on:
+ * NULL outside a stream, and for a controller the stream's input does not have. */
+static app_gamepad_state_t *gesture_pad_state(SDL_GameController *controller) {
+    if (!s_stream_input || !controller) {
+        return NULL;
+    }
+    SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
+    if (!js) {
+        return NULL;
+    }
+    return app_input_gamepad_state_by_instance_id(s_stream_input->input, SDL_JoystickInstanceID(js));
+}
+
 ctm_bridge_refused_t ctm_bridge_gesture_take_refused(void) {
     const ctm_bridge_refused_t refused = s_refused;
     s_refused = CTM_BRIDGE_REFUSED_NONE;
@@ -1363,6 +1377,9 @@ static bool plug_answered(watched_t *w, SDL_GameController *controller, bool ok,
         gesture_moonlight_set_excluded(w, controller, true);
     }
     if (!ok) {
+        /* Upstream's DualSense audio back on a pad the bridge did not get: it was
+         * let go for the plug (bridge_pad_audio.h). */
+        bridge_pad_audio_take_back(gesture_pad_state(controller));
         /* A refusal is signalled from here on BOTH transports: the
          * plug failed, so on a cable there is no session and no
          * speaker to write a richer one to.
@@ -1693,6 +1710,10 @@ static bool gesture_poll_one(SDL_GameController *controller, SDL_JoystickID id) 
                  * ⭐ ON A THREAD OF ITS OWN SINCE 2026-10-28
                  * (ctm_bridge_plug_node_begin): plug_answered() does what
                  * followed it, once the answer comes. */
+                /* Upstream's DualSense audio off this pad first: the core opens the
+                 * pad's own sound card in the plug, and a card upstream's writer
+                 * holds is refused it for the whole bridge (bridge_pad_audio.h). */
+                bridge_pad_audio_let_go(gesture_pad_state(controller));
                 w->plug_t0 = gesture_now_ms();
                 if (ctm_bridge_plug_node_begin(w->prep_node)) {
                     w->plug_waiting = true;   /* answered in a later tick */
@@ -1942,6 +1963,17 @@ bool ctm_bridge_gesture_pad_is_ours(SDL_GameController *controller) {
     const watched_t *w = watched_find(SDL_JoystickInstanceID(js));
     if (!w) return false;
     return w->prep_left > 0 || w->flash_left > 0 || w->ours_plugged;
+}
+
+/* ⓘ Narrower than the above on purpose: a pattern being drawn does not count, only
+ * the plug itself. Asked on the app's loop, where the plug's state is written. */
+bool ctm_bridge_gesture_pad_is_taken(SDL_GameController *controller) {
+    if (!controller) return false;
+    SDL_Joystick *js = SDL_GameControllerGetJoystick(controller);
+    if (!js) return false;
+    const watched_t *w = watched_find(SDL_JoystickInstanceID(js));
+    if (!w) return false;
+    return w->plug_waiting || w->ours_plugged;
 }
 
 bool ctm_bridge_gesture_light_busy(SDL_GameController *controller) {

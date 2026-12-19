@@ -3,10 +3,14 @@ target_sources(moonlight-lib PRIVATE
         navkey_sdl_webos.c
         pbnjson_compat.c
         game_mode.c
+        picture_calibration.c
         stream_priority.c
         bt_sniff.c
         steam_ble.c
-        dualsense_usb.c
+        dualsense_hid.c
+        dualsense_audio.c
+        ds5_acl_tx.c
+        ds5_hidfd.c
         keyboard_evdev.c
         sdl_webos_sdl3.c)
 

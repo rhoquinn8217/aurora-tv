@@ -117,6 +117,21 @@ const char *bridge_overlay_stats_card(void);
  * once its page's title is made (ctmbridge/NOTES.md, "The Shortcuts page's back button"). */
 void bridge_overlay_shortcuts_back(streaming_controller_t *controller, lv_obj_t *title);
 
+/* ⭐ THE SAME ON UPSTREAM'S QUICK SETTINGS PAGE, which its 1.6.0 opens from the menu's
+ * Settings row: the same kind of page in the same place, so the same button before its
+ * title. Circle closes the page as before; no shoulder button opened it, so none closes
+ * it. Called by upstream's view, once that page's title is made. */
+void bridge_overlay_quick_back(streaming_controller_t *controller, lv_obj_t *title);
+
+/* ⭐ NO "MOUSE MODE" ROW ON THAT PAGE WHILE THE MENU'S MOUSE CARD IS HIDDEN. Upstream's
+ * quick settings have a row that turns its virtual mouse on and off, as its Mouse card
+ * does. This fork's menu has Desktop Mode in place of that card (rhoquinn8217, 2026-11-11:
+ * "I want to replace the full keyboard and virtual mouse buttons with a Desktop Mode
+ * button"), and the card does nothing while hidden (2026-12-13). The row would bring the
+ * switch back by another door, under Desktop Mode's own use of the virtual mouse. True for
+ * the row upstream's page is to leave out: `mouse_row` says whether it is that row. */
+bool bridge_overlay_quick_row_hidden(const streaming_controller_t *controller, bool mouse_row);
+
 /* The stream menu steps aside for a page that stands where it does, and is back as
  * that page closes: the page is a tenth see-through, and the menu's cards showed
  * through it. Only the menu's dock: the overlay it stands on stays, and with it the

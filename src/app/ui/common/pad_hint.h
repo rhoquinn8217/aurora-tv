@@ -2,7 +2,9 @@
  * keys, and a hint a pointer can click.
  *
  * Upstream draws every button hint as an Xbox pad's (ui/common/button_hint.c): A, B,
- * X and Y in round caps ringed green, red, blue and yellow, LB and RB in pills.
+ * X and Y in round caps ringed green, red, blue and yellow, LB and RB in pills. Since
+ * its 1.6.0 a setting, "Controller layout", turns them all into PlayStation symbols of
+ * upstream's own, by hand and for every pad.
  *
  * ⭐ WITH A DUALSENSE, AN EDGE OR A DS4 THEY ARE THAT PAD'S OWN (rhoquinn8217,
  * 2026-12-13: "Lets add user our PS button symbols when a DS4/DualSense is detected
@@ -43,11 +45,19 @@
  * LB and RB pill is grey on grey on a focused card. It has a white outline as wide as
  * the PlayStation shoulder's, which had one already, and so has every keyboard key.
  *
- * ⓘ TWO LINES IN UPSTREAM'S FILE: button_hint_cap() hands each cap it has made to
- * pad_hint_cap_made(), and button_hint_bar_add() each hint to pad_hint_item_made(). The
- * rest is here. A cap is changed in place, and given back as upstream made it, the
- * outline on LB and RB apart, when no PlayStation pad or keyboard is in use, so
- * upstream's look stays upstream's code, whatever it becomes. */
+ * ⓘ THREE LINES IN UPSTREAM'S FILE: button_hint_cap() hands each cap it has made to
+ * pad_hint_cap_made(), button_hint_bar_add() each hint to pad_hint_item_made(), and its
+ * playstation() asks pad_hint_playstation() first, so that what upstream writes out by
+ * its setting ("L1", "Options", the word in its Start cap) is the pad's in hand as the
+ * caps are. The rest is here.
+ *
+ * ⓘ HOW OURS STANDS IN UPSTREAM'S CAP. Since its 1.6.0 upstream's cap is one object that
+ * draws itself, from its setting, each time it is drawn. While a PlayStation pad or a
+ * keyboard is in use, a handler of ours that runs BEFORE upstream's draws the cap and
+ * ends the event there, so upstream's never paints under ours, and the shape or the
+ * key's name is an object of ours inside the cap. With neither in use nothing of ours
+ * is in the cap but the outline on LB and RB, drawn over upstream's pill: upstream's
+ * look stays upstream's code, whatever it becomes, and its setting still decides it. */
 
 #pragma once
 
@@ -60,9 +70,12 @@
  * (input/bridge_keyboard.c). */
 #define PAD_HINT_WINDOW_ID 0x6b626468u
 
-/* Upstream's cap, just made: `label` its letter, `button` the one it shows, after
- * "Swap ABXY". */
-void pad_hint_cap_made(lv_obj_t *cap, lv_obj_t *label, ui_button_t button);
+/* Upstream's cap, just made: `button` the one the hint asks for, before "Swap ABXY". */
+void pad_hint_cap_made(lv_obj_t *cap, ui_button_t button);
+
+/* A PlayStation pad is what is in hand, and no keyboard was used since: upstream's own
+ * names and its Start cap are then that pad's, whatever its "Controller layout" says. */
+bool pad_hint_playstation(void);
 
 /* Upstream's hint, its cap and its words, just made: `button` the one it asks for, before
  * "Swap ABXY". */

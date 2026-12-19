@@ -16,8 +16,12 @@
 #include "stream/input/touchpad_drag_lock.h"
 #include "stream/input/bridged_touchpad.h"
 #include "input/bridge_override.h"
+#include "input/bridge_pad_audio.h"
 #include "input/touchpad_pointer.h"
 #include "logging.h"
+#if TARGET_WEBOS
+#include "platform/webos/dualsense_audio.h"
+#endif
 
 #include <SDL.h>
 
@@ -755,6 +759,7 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
         return;
     }
     input->announcedGamepadMask |= 1 << gamepad->gs_id;
+    bridge_pad_audio_take_back(gamepad);   /* This fork: upstream's DualSense audio is back on a pad the bridge gave back, before the arrival names what it plays. Why: ctmbridge/NOTES.md, "Upstream's DualSense audio and the bridge". */
     uint8_t type = LI_CTYPE_XBOX;
     uint16_t capabilities = LI_CCAP_ANALOG_TRIGGERS;
     commons_log_info("Input", "Controller %d arrived. Name: %s", gamepad->gs_id,
@@ -830,8 +835,27 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
             }
         }
     }
-    LiSendControllerArrivalEvent(gamepad->gs_id, stream_input_moonlight_active_mask(input), type, 0xFFFFFFFF,
-                                 capabilities);
+    uint64_t speaker_owner = 0;
+#if TARGET_WEBOS
+    /* DualSense with a working waveform output (USB sound card or Bluetooth reports):
+     * Vibepollo's composite DualSense (usbip_ds5) then forwards waveform haptics, and
+     * controller speaker audio when the output can play it too. */
+    if (gamepad->ds_audio && type == LI_CTYPE_PS && dualsense_audio_available(gamepad->gs_id)) {
+        capabilities |= LI_CCAP_HAPTICS_PCM;
+        if (dualsense_audio_speaker_available(gamepad->gs_id)) {
+            capabilities |= LI_CCAP_PS_SPEAKER_PCM;
+            speaker_owner = dualsense_audio_new_speaker_owner(gamepad->gs_id);
+        }
+        commons_log_info("Input", "  controller capability: waveform haptics%s", speaker_owner != 0 ? ", speaker" : "");
+    }
+#endif
+    if (speaker_owner != 0) {
+        LiSendControllerSpeakerArrivalEvent(gamepad->gs_id, stream_input_moonlight_active_mask(input), type,
+                                            0xFFFFFFFF, capabilities, speaker_owner);
+    } else {
+        LiSendControllerArrivalEvent(gamepad->gs_id, stream_input_moonlight_active_mask(input), type, 0xFFFFFFFF,
+                                     capabilities);
+    }
     stream_input_send_gamepad_battery(input, gamepad, true);
 }
 

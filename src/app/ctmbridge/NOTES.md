@@ -168,12 +168,15 @@ the check here sits on the controller it hands back.
 ## Upstream's wired DualSense feedback
 
 **Where:** `src/app/input/input_gamepad.c`, the four calls into
-`dualsense_usb.c`: the lightbar, the adaptive triggers, the player LEDs and the
+`dualsense_hid.c`: the lightbar, the adaptive triggers, the player LEDs and the
 microphone LED. Each is skipped while `ctm_bridge_gesture_pad_is_ours()` says
-the bridge is using the pad.
+the bridge is using the pad. A fifth line, in
+`app_input_gamepad_haptics_tick()`, passes such a pad over.
 
 Upstream v1.3.0 added its own wired DualSense feedback, `dualsense_usb.c`, which
-writes the host's lightbar, trigger and LED packets straight to hidraw. That is
+writes the host's lightbar, trigger and LED packets straight to hidraw. Since
+v1.5.0 it is `dualsense_hid.c`, and it writes to a pad on Bluetooth as well (this
+section keeps its name: the one-line notes in the code point here by it). That is
 a second writer on the same node and the same report as the bridge, and its
 state is sticky: every write re-asserts every field it has ever been given, so
 a trigger packet repaints the lightbar too.
@@ -183,8 +186,73 @@ pad is bridged. The same check sits on all four entry points, because any one
 of them re-asserts the lightbar. Outside those windows it runs exactly as
 upstream wrote it.
 
-**Merge guard:** "upstream's wired feedback stays off a pad the bridge is
-using, at all four entry points".
+v1.5.0 also holds a host's rumble back while its waveform haptics play on a pad,
+and gives it to the motors when they end (`app_input_gamepad_haptics_tick()`,
+every pass of the app's loop). A pad the bridge is using is passed over there,
+and what was held back for it is dropped as the pad is handed to the bridge
+(`stream_input_exclude_gamepad()`): that rumble was the host's for a controller
+the host no longer has.
+
+**Merge guard:** "upstream's DualSense feedback stays off a pad the bridge is
+using, at its four entry points and in its haptics loop" and the two rules after
+it.
+
+## Upstream's DualSense audio and the bridge
+
+**Where:** `src/app/stream/input/session_gamepad.c`,
+`stream_input_send_gamepad_arrive()`, one line once the pad counts as announced;
+the rest in `src/app/input/bridge_pad_audio.c`, and two calls in
+`src/app/input/ctm_bridge_gesture.c`.
+
+Since v1.5.0 upstream plays a host's waveform haptics and controller speaker on a
+DualSense itself (`platform/webos/dualsense_audio.c`; Input, "DualSense haptics
+and speaker", on by default): over a cable through the pad's own sound card, over
+Bluetooth in output reports. It attaches to a pad as the pad arrives in the app,
+names what the pad can play in the pad's arrival at the host, and plays what the
+host then sends for that controller. Its comments name Vibepollo as that host.
+
+The bridge uses the same two things on the same pad. The core opens the pad's
+sound card as it plugs the pad, for its tone and for the PC's sound, and over
+Bluetooth it writes the pad's reports. The card takes one writer. The core opens
+it as the plug starts and does not ask again while the bridge lasts; upstream's
+writer holds it for as long as the host sends that pad sound, and 1.5 s after
+(`IDLE_CLOSE_MS`). The pad is taken from the host only after the plug, so the
+host may be sending all through it. A pad bridged in that time, which the bridge
+gesture in the middle of a game is, would get no card: no tone at the bridge, and
+no speaker or haptics from the PC until the next bridge. Found by reading both
+sides as v1.6.0 was merged, before any set showed it.
+
+So upstream's audio steps off a pad the bridge takes, through upstream's own
+calls and with nothing changed in its module:
+
+- just before the core is asked to plug the pad (`gesture_poll_one()`) it is
+  detached, which closes the card (`bridge_pad_audio_let_go()`);
+- as the pad is announced to a host again, after a release or at the next
+  stream, it is attached again, before the arrival names what the pad can play
+  (the line in `stream_input_send_gamepad_arrive()`);
+- when the plug was refused the pad never left the host, and it is attached
+  again at once (`plug_answered()`).
+
+Only a pad the bridge took it from is given it back, and never while a plug
+waits for its answer or the bridge has the pad
+(`ctm_bridge_gesture_pad_is_taken()`).
+
+What it does not do. After a refused plug the pad's haptics go on at once, but
+the host still sends its speaker's sound under the id of the arrival before,
+which the new attach does not have, so upstream drops it
+(`dualsense_audio_push_speaker()`): that speaker is back at the pad's next
+arrival. And a stream started within a second or two of the last one's end may
+find the pad still counted as the bridge's, and then that stream has no audio of
+upstream's on it.
+
+The attach repeats upstream's own lines (`app_input_gamepad_state_init()`). The
+merge guard reads upstream's, so a change there shows.
+
+Taking upstream's line back compiles: a pad that was bridged once plays no
+waveform haptics or speaker of upstream's until it is connected again.
+
+**Merge guard:** "upstream's DualSense audio lets go of a pad before the core is
+asked to plug it" and the rules after it.
 
 ## Select and Start held back
 
@@ -662,8 +730,48 @@ stays first. No line of ours is in upstream's controller for any of this.
 Taking upstream's line back compiles: the page has no back button again, and Circle
 and L1 still close it.
 
+Since v1.6.0 upstream's quick settings page, which the menu's Settings row opens, is
+the same kind of page in the same place. It has the same button by the same code
+(`bridge_overlay_quick_back()`, one line once that page's title is made), joined to
+that page's own group as the Settings row is clicked. No shoulder button opens that
+page, so none closes it from the button; Circle does.
+
 **Merge guard:** "the Shortcuts page has a back button before its title" and the
-rules after it.
+rules after it; "upstream's quick settings page has a back button before its title"
+and the three after it.
+
+## Upstream's quick settings page
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `quick_rebuild()`, one
+line as each row is about to be made. (The page's back button is the section above.)
+
+Since v1.6.0 the menu's Settings row opens a short page of upstream's own inside the
+menu, built like its Shortcuts page: the statistics on or off, their style, whether
+they show at a stream's start, "Mouse mode", the on-screen keyboard's layout, the
+on-screen log, four picture rows with a reset (for a rooted TV; on any other set each
+says so), and "All settings", which opens the Settings card as the row did before.
+
+Its "Mouse mode" row turns upstream's virtual mouse on and off, as its Mouse card in
+the menu does. This fork's menu has Desktop Mode in place of that card (rhoquinn8217,
+2026-11-11: "I want to replace the full keyboard and virtual mouse buttons with a
+Desktop Mode button that shows a check when it's on like how virtual mouse did"), and
+the card does nothing while hidden (2026-12-13). The row would bring the switch back
+by another door, under Desktop Mode's own use of the virtual mouse. So the line leaves
+that row out while the Mouse card is hidden (`bridge_overlay_quick_row_hidden()`,
+`ui/streaming/bridge_overlay.c`).
+
+Upstream focuses a row by its place in the list, counted as its item's number. That
+holds with a row left out only from the first row, which is the only row upstream
+rebuilds the page from; the merge guard reads that. Its refresh reads each row's item
+off the row itself, so a row left out moves nothing.
+
+Its three statistics rows work on the same state as this fork's Stats card (off,
+compact, full), which follows them on its own timer. They are upstream's, unchanged.
+
+Taking upstream's line back compiles, and the row is there again.
+
+**Merge guard:** "no Mouse mode row on it while the menu's Mouse card is hidden" and
+the two rules after it.
 
 ## The hints: a keyboard's keys, and a pointer's click
 
@@ -704,10 +812,29 @@ button fades into the brightened button color. Might need to give the L1 and R1 
 outline." Upstream's LB and RB pill is grey (`BUMPER_BG` in `button_hint.c`) on a
 focused card that is nearly the same grey. So the pill has a white outline, as wide as
 the PlayStation shoulder's, which had one already, and so has every keyboard key
-(`pad_hint.c`). No line of upstream's for it: the outline is set as the cap is handed
-over, before its look is read to be given back.
+(`pad_hint.c`). No line of upstream's for it.
 
-**Merge guard:** "upstream's hints are handed to ours" and the rules after it.
+Since v1.6.0 upstream's cap is one object that draws itself, an Xbox pad's or a
+PlayStation pad's by its "Controller layout" setting (the Stream pane), and its file
+was rewritten. Three lines of ours are in it: the cap handed over once it has its size
+(`button_hint_cap()`), the hint handed over once it has its words
+(`button_hint_bar_add()`), and upstream's own words told that a PlayStation pad is in
+hand (`playstation()`, which `button_hint_name()` asks, so "Cross" stands beside a
+Cross). Ours no longer dresses upstream's label. It draws the cap BEFORE upstream's
+own drawing and ends the event there (`LV_EVENT_PREPROCESS`,
+`lv_event_stop_processing()`); with no PlayStation pad in hand and no keyboard in use
+it does nothing, and upstream's draws as its setting says. The LB and RB outline is
+drawn over upstream's pill once that is drawn (`LV_EVENT_DRAW_POST`). The cap's dark,
+its pill's grey, its ring's width and its pill's corners are copied from upstream's
+file, and the merge guard reads both.
+
+Upstream's Start cap, which only its keyboard's "Enter" hint uses, stays upstream's in
+every look. A click on a hint of the on-screen keyboard's own does not press the
+interface's key, which would go to the PC while that keyboard is open: it acts through
+the keyboard (`keyboard_tabs_hint_clicked()`, `ui/streaming/keyboard_tabs.h`).
+
+**Merge guard:** "upstream's hints are handed to ours" and the rules after it;
+"upstream's button caps are handed to ours" and the rules after it.
 
 ## The wheel and the list under the pointer
 

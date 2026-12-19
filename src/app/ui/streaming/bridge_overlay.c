@@ -492,10 +492,10 @@ static void navigate(streaming_controller_t *controller, uint32_t key) {
 
 /* The menu's keys, BEFORE upstream's own handler on the same object: an arrow is taken
  * here and goes no further. Every other key is upstream's, as is every key while its
- * Shortcuts page is up, whose rows have their own. */
+ * Shortcuts page or its quick Settings page is up, whose rows have their own. */
 static void menu_key(lv_event_t *event) {
     streaming_controller_t *controller = lv_event_get_user_data(event);
-    if (controller != s_controller || is_shown(controller->page_shortcuts)) {
+    if (controller != s_controller || is_shown(controller->page_shortcuts) || is_shown(controller->page_quick)) {
         return;
     }
     const uint32_t key = lv_event_get_key(event);
@@ -836,81 +836,104 @@ const char *bridge_overlay_stats_card(void) {
     }
 }
 
-/* The Shortcuts page's back button, while its page exists. */
-static lv_obj_t *s_shortcuts_back = NULL;
+/* A back button of ours on one of upstream's own pages of the menu: Shortcuts, and since
+ * upstream's 1.6.0 its quick Settings. One for each, while its page exists. */
+typedef struct {
+    lv_obj_t *back;
+    streaming_controller_t *controller;
+    lv_group_t **group;  /* upstream's own for the page's rows, made after the menu (on_view_created) */
+    uint32_t close_key;  /* the key of the button that opened the page, which closes it too; 0 for none */
+} page_back_t;
+
+static page_back_t s_shortcuts_back;
+static page_back_t s_quick_back;
 
 /* What Circle does on the page: upstream's own Cancel on its screen, which closes the page
- * (on_cancel_key), as the DS5-USBIP card closes the menu. */
-static void shortcuts_back_close(streaming_controller_t *controller) {
-    lv_event_send(controller->base.obj, LV_EVENT_CANCEL, NULL);
+ * that is up (on_cancel_key), as the DS5-USBIP card closes the menu. */
+static void page_back_close(const page_back_t *page) {
+    lv_event_send(page->controller->base.obj, LV_EVENT_CANCEL, NULL);
 }
 
-static void shortcuts_back_clicked(lv_event_t *event) {
-    shortcuts_back_close(lv_event_get_user_data(event));
+static void page_back_clicked(lv_event_t *event) {
+    page_back_close(lv_event_get_user_data(event));
 }
 
-static void shortcuts_back_cancel(lv_event_t *event) {
-    shortcuts_back_close(lv_event_get_user_data(event));
+static void page_back_cancel(lv_event_t *event) {
+    page_back_close(lv_event_get_user_data(event));
 }
 
-/* As upstream's rows take their keys (shortcut_row_key): Down to the next in the group, the
- * first row; L1, the button that opened the page, closes it. Up has nothing above. */
-static void shortcuts_back_key(lv_event_t *event) {
-    streaming_controller_t *controller = lv_event_get_user_data(event);
-    lv_group_t *group = controller->shortcuts_group;
-    switch (lv_event_get_key(event)) {
-        case LV_KEY_DOWN: {
-            if (group == NULL) {
-                return;
-            }
-            lv_group_focus_next(group);
-            lv_obj_t *focused = lv_group_get_focused(group);
-            if (focused != NULL) {
-                lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
-                lv_obj_scroll_to_view(focused, LV_ANIM_ON);
-            }
+/* As upstream's rows take their keys (shortcut_row_key, quick_row_key): Down to the next in
+ * the group, the first row; the button that opened the page, L1 on Shortcuts, closes it. Up
+ * has nothing above. */
+static void page_back_key(lv_event_t *event) {
+    const page_back_t *page = lv_event_get_user_data(event);
+    lv_group_t *group = *page->group;
+    const uint32_t key = lv_event_get_key(event);
+    if (key == LV_KEY_DOWN) {
+        if (group == NULL) {
             return;
         }
-        case UI_KEY_LB:
-            shortcuts_back_close(controller);
-            return;
-        default:
-            return;
+        lv_group_focus_next(group);
+        lv_obj_t *focused = lv_group_get_focused(group);
+        if (focused != NULL) {
+            lv_obj_add_state(focused, LV_STATE_FOCUS_KEY);
+            lv_obj_scroll_to_view(focused, LV_ANIM_ON);
+        }
+    } else if (page->close_key != 0 && key == page->close_key) {
+        page_back_close(page);
     }
 }
 
-static void shortcuts_back_deleted(lv_event_t *event) {
-    (void) event;
-    s_shortcuts_back = NULL;
+static void page_back_deleted(lv_event_t *event) {
+    page_back_t *page = lv_event_get_user_data(event);
+    page->back = NULL;
 }
 
 /* The page's group is upstream's, made after the menu (on_view_created) and filled with the
- * page's rows as it opens, each time after emptying it of the last ones (shortcuts_rebuild).
- * The button joins it as the Shortcuts card is pressed, before upstream opens the page: so
- * it is first in the group, before every row, at every opening. */
-static void shortcuts_opening(lv_event_t *event) {
-    streaming_controller_t *controller = lv_event_get_user_data(event);
-    if (s_shortcuts_back == NULL || controller->shortcuts_group == NULL ||
-        lv_obj_get_group(s_shortcuts_back) == controller->shortcuts_group) {
+ * page's rows as it opens, each time after emptying it of the last ones (shortcuts_rebuild,
+ * quick_rebuild). The button joins it as the card that opens the page is pressed, before
+ * upstream opens the page: so it is first in the group, before every row, at every opening. */
+static void page_back_opening(lv_event_t *event) {
+    page_back_t *page = lv_event_get_user_data(event);
+    lv_group_t *group = *page->group;
+    if (page->back == NULL || group == NULL || lv_obj_get_group(page->back) == group) {
         return;
     }
-    lv_group_add_obj(controller->shortcuts_group, s_shortcuts_back);
+    lv_group_add_obj(group, page->back);
 }
 
-void bridge_overlay_shortcuts_back(streaming_controller_t *controller, lv_obj_t *title) {
+static void page_back_make(page_back_t *page, streaming_controller_t *controller, lv_obj_t *title,
+                           lv_group_t **group, lv_obj_t *opener, uint32_t close_key) {
     lv_obj_t *back = menu_page_back_before(title);
+    page->back = back;
+    page->controller = controller;
+    page->group = group;
+    page->close_key = close_key;
     /* Its keys and its Cancel stay on it, as on upstream's rows: the page passes events up
      * to the menu, whose Cancel would then close the menu after the page. */
     lv_obj_clear_flag(back, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_add_event_cb(back, shortcuts_back_clicked, LV_EVENT_CLICKED, controller);
-    lv_obj_add_event_cb(back, shortcuts_back_cancel, LV_EVENT_CANCEL, controller);
-    lv_obj_add_event_cb(back, shortcuts_back_key, LV_EVENT_KEY, controller);
-    lv_obj_add_event_cb(back, shortcuts_back_deleted, LV_EVENT_DELETE, NULL);
-    s_shortcuts_back = back;
+    lv_obj_add_event_cb(back, page_back_clicked, LV_EVENT_CLICKED, page);
+    lv_obj_add_event_cb(back, page_back_cancel, LV_EVENT_CANCEL, page);
+    lv_obj_add_event_cb(back, page_back_key, LV_EVENT_KEY, page);
+    lv_obj_add_event_cb(back, page_back_deleted, LV_EVENT_DELETE, page);
     /* ⓘ Ours on the card before upstream's own (on_view_created), so it runs first. */
-    if (controller->shortcuts_btn != NULL) {
-        lv_obj_add_event_cb(controller->shortcuts_btn, shortcuts_opening, LV_EVENT_CLICKED, controller);
+    if (opener != NULL) {
+        lv_obj_add_event_cb(opener, page_back_opening, LV_EVENT_CLICKED, page);
     }
+}
+
+void bridge_overlay_shortcuts_back(streaming_controller_t *controller, lv_obj_t *title) {
+    page_back_make(&s_shortcuts_back, controller, title, &controller->shortcuts_group, controller->shortcuts_btn,
+                   UI_KEY_LB);
+}
+
+void bridge_overlay_quick_back(streaming_controller_t *controller, lv_obj_t *title) {
+    page_back_make(&s_quick_back, controller, title, &controller->quick_group, controller->settings_btn, 0);
+}
+
+bool bridge_overlay_quick_row_hidden(const streaming_controller_t *controller, bool mouse_row) {
+    return mouse_row && controller != NULL && controller->vmouse_btn != NULL &&
+           lv_obj_has_flag(controller->vmouse_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
 void bridge_overlay_menu_aside(bool aside) {

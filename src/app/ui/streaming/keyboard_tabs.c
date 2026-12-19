@@ -1,18 +1,15 @@
-/* The on-screen keyboard's Move and Close tabs. The why is in the header. */
+/* The on-screen keyboard's Move tab. The why is in the header. */
 
 #include "keyboard_tabs.h"
 
 #include "app.h"
 #include "input/input_gamepad.h"
 #include "keyboard_place.h"
-#include "ui/common/keyboard_text.h"
+#include "soft_keyboard.h"
 #include "ui/common/pad_marks.h"
-#include "util/bus.h"
 #include "util/i18n.h"
-#include "util/user_event.h"
 
-/* Words on the panel, with no box: light, and while pressed the purple a focused
- * key is outlined in (soft_keyboard.c: KBD_FOCUS_PURPLE). */
+/* Words on the panel, with no box: light, and while pressed this fork's purple. */
 #define TAB_TEXT    0xEBEBEB
 #define TAB_PRESS   0x8B5CF6
 /* Around the words, the target a pointer aims at: what the boxed tabs had. */
@@ -23,19 +20,6 @@
 static lv_obj_t *s_row;
 static lv_obj_t *s_panel;
 static lv_obj_t *s_move;
-static lv_obj_t *s_close;
-
-static void close_clicked(lv_event_t *event) {
-    LV_UNUSED(event);
-    /* Typing into a box of the app's: it closes itself (ui/common/keyboard_text.h). */
-    if (keyboard_text_shown()) {
-        keyboard_text_close(false);
-        return;
-    }
-    /* As the remote's Back (lvgl/input/lv_drv_sdl_key.c): the stream screen
-     * closes the keyboard and tells the session it has gone. */
-    bus_pushevent(USER_CLOSE_SOFT_KEYBOARD, NULL, NULL);
-}
 
 static void move_clicked(lv_event_t *event) {
     LV_UNUSED(event);
@@ -87,32 +71,26 @@ static void move_fill(void) {
     tab_words(s_move, keyboard_place_at_top() ? locstr("Move to bottom") : locstr("Move to top"));
 }
 
-/* Close has Circle's mark, the button that closes it, and no cross: on a
- * PlayStation pad Cross is the button that types (rhoquinn8217, 2026-11-07:
- * "Change it to a circle in a button instead of an x"). */
-static void close_fill(void) {
-    lv_obj_clean(s_close);
-    tab_mark(s_close, PAD_MARK_EAST);
-    tab_words(s_close, locstr("Close"));
-}
-
-/* The button matrix that holds the keys, inside the panel. */
+/* The board that draws the keys, inside the panel: since upstream's 1.6.0 one object
+ * that takes all the height its title line above and its hints below leave it, so
+ * the tallest of the panel's children. */
 static lv_obj_t *keys_of(lv_obj_t *panel) {
+    lv_obj_t *tallest = NULL;
     const uint32_t children = lv_obj_get_child_cnt(panel);
     for (uint32_t i = 0; i < children; ++i) {
         lv_obj_t *child = lv_obj_get_child(panel, (int32_t) i);
-        if (lv_obj_check_type(child, &lv_btnmatrix_class)) {
-            return child;
+        if (tallest == NULL || lv_obj_get_height(child) > lv_obj_get_height(tallest)) {
+            tallest = child;
         }
     }
-    return NULL;
+    return tallest;
 }
 
 /* Inside the panel, in the strip between its edge and the keys on the side that
  * faces the middle, centred across that strip, the words' right end over the
- * keys' right end (F12's). The keys sit inside the panel's padding and inside
- * their button matrix's own, which the theme sets: the panel's alone put the
- * Close tab 46 px past F12 on the rooted monitor (Build 583). */
+ * keys' right end. That strip is the keyboard's title line while it is at the
+ * bottom of the screen and its line of hints while it is at the top: both leave
+ * their right end free. */
 static void row_place(void) {
     if (s_row == NULL || s_panel == NULL) {
         return;
@@ -123,12 +101,9 @@ static void row_place(void) {
     lv_area_t panel;
     lv_area_t keys;
     lv_obj_get_coords(s_panel, &panel);
-    lv_obj_t *matrix = keys_of(s_panel);
-    if (matrix != NULL) {
-        lv_obj_get_coords(matrix, &keys);
-        keys.x2 -= lv_obj_get_style_pad_right(matrix, LV_PART_MAIN);
-        keys.y1 += lv_obj_get_style_pad_top(matrix, LV_PART_MAIN);
-        keys.y2 -= lv_obj_get_style_pad_bottom(matrix, LV_PART_MAIN);
+    lv_obj_t *board = keys_of(s_panel);
+    if (board != NULL) {
+        lv_obj_get_coords(board, &keys);
     } else {
         lv_obj_get_content_coords(s_panel, &keys);
     }
@@ -142,7 +117,7 @@ static void row_place(void) {
     /* Where the row starts on the screen; the tab's own padding reaches past its
      * words, so past the keys' end too. ⛔ Not lv_obj_align_to: its inside
      * alignments count from inside the panel's padding, which put the words 20 px
-     * in from here on the C1, almost on F12 (Build 650). */
+     * in from here on the C1 (Build 650). */
     const lv_coord_t x1 = keys.x2 + TAB_PAD_HOR - width + 1;
     const lv_coord_t y1 = top ? panel.y2 - in - height + 1 : panel.y1 + in;
     lv_area_t frame;
@@ -160,19 +135,6 @@ static void row_deleted(lv_event_t *event) {
     s_row = NULL;
     s_panel = NULL;
     s_move = NULL;
-    s_close = NULL;
-}
-
-/* One purple halo on the selected key, as the add-a-computer number pad has:
- * GuiDev1994's keys have a purple edge and a purple outline around it
- * (rhoquinn8217, 2026-11-07: "virtual keyboard has 2 purple halos"). The edge
- * stays. */
-static void keys_one_halo(lv_obj_t *panel) {
-    lv_obj_t *keys = keys_of(panel);
-    if (keys != NULL) {
-        lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS | LV_STATE_FOCUSED);
-        lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
-    }
 }
 
 void keyboard_tabs_place(void) {
@@ -180,8 +142,51 @@ void keyboard_tabs_place(void) {
         return;
     }
     move_fill();
-    close_fill();
     row_place();
+}
+
+bool keyboard_tabs_hint_clicked(const lv_obj_t *item, ui_button_t button) {
+    if (s_panel == NULL || item == NULL) {
+        return false;
+    }
+    const lv_obj_t *above = item;
+    while (above != NULL && above != s_panel) {
+        above = lv_obj_get_parent(above);
+    }
+    if (above == NULL) {
+        return false;
+    }
+    soft_kbd_gp_action_t action;
+    switch (button) {
+        case UI_BUTTON_A:
+            /* The selected key, as Cross presses it: the interface's own Enter does that
+             * here too, so the hint sends it as it does anywhere. */
+            return false;
+        case UI_BUTTON_B:
+            soft_keyboard_request_close();
+            return true;
+        case UI_BUTTON_X:
+            action = SOFT_KBD_GP_BACKSPACE;
+            break;
+        case UI_BUTTON_Y:
+            action = SOFT_KBD_GP_SHIFT;
+            break;
+        case UI_BUTTON_LB:
+            action = SOFT_KBD_GP_SPACE;
+            break;
+        case UI_BUTTON_RB:
+            action = SOFT_KBD_GP_LAYOUT;
+            break;
+        case UI_BUTTON_START:
+            action = SOFT_KBD_GP_ENTER;
+            break;
+        default:
+            return true;
+    }
+    /* Pressed and let go, as the button would be. */
+    soft_keyboard_gamepad_shortcut(action, true);
+    soft_keyboard_gamepad_shortcut(action, false);
+    return true;
 }
 
 void keyboard_tabs_create(lv_obj_t *keyboard, lv_obj_t *panel) {
@@ -204,10 +209,6 @@ void keyboard_tabs_create(lv_obj_t *keyboard, lv_obj_t *panel) {
 
     s_move = tab_create(row, move_clicked);
     move_fill();
-
-    s_close = tab_create(row, close_clicked);
-    close_fill();
-    keys_one_halo(panel);
 
     lv_obj_add_event_cb(row, row_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_add_event_cb(panel, panel_resized, LV_EVENT_SIZE_CHANGED, NULL);

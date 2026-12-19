@@ -52,6 +52,23 @@ enum {
 #define LAUNCHER_GRID_ROWS_MAX 3
 #define LAUNCHER_GRID_ROWS_DEFAULT 3
 
+/* Stream on-screen keyboard layout: match the PC's own layout. */
+#define KEYBOARD_LAYOUT_US 0
+#define KEYBOARD_LAYOUT_ABNT2 1
+#define KEYBOARD_LAYOUT_COUNT 2
+
+/* Controller layout for the button icons in the UI (button_hint.c). */
+#define CONTROLLER_GLYPHS_XBOX 0
+#define CONTROLLER_GLYPHS_PLAYSTATION 1
+#define CONTROLLER_GLYPHS_COUNT 2
+
+/* Picture calibration offsets (ProsperoLight's ranges). webOS rooted only: applied to the
+ * TV's own picture settings for the stream and restored afterwards. 0 = the TV's picture. */
+#define PICTURE_BRIGHTNESS_LIMIT 50
+#define PICTURE_CONTRAST_LIMIT 50
+#define PICTURE_SATURATION_LIMIT 100
+#define PICTURE_TEMPERATURE_LIMIT 50
+
 typedef struct app_settings_t {
     STREAM_CONFIGURATION stream;
     int debug_level;
@@ -94,13 +111,16 @@ typedef struct app_settings_t {
     bool force_full_color_range; /* SDR only: request full-range YUV (0-255) from host. No effect when HDR is on. */
     /** Report pad battery to host (Vibepollo/Sunshine virtual gamepads). Default on. */
     bool report_gamepad_battery;
+    /** webOS: play Vibepollo waveform haptics and controller speaker audio on a DualSense, through its
+     * USB sound card or Bluetooth output reports. Default on; takes effect when the pad connects. */
+    bool dualsense_audio;
     bool hevc;
     /** Sunshine/Apollo: negotiate AV1 Main8/Main10 when decoder exposes SS4S_VIDEO_AV1. */
     bool av1;
     /**
-     * When true (HEVC only), advertise CAPABILITY_SLICES_PER_FRAME (4–8) so the host can
+     * When true (HEVC only), advertise CAPABILITY_SLICES_PER_FRAME (4â€“8) so the host can
      * slice while encoding. Client still reassembles one whole AU before NDL Feed.
-     * Off by default — multi-slice bitstreams are device-dependent on webOS NDL.
+     * Off by default â€” multi-slice bitstreams are device-dependent on webOS NDL.
      */
     bool hevc_sliced_frames;
     /** Periodic HEVC IDR refresh interval in ms (0 = off, min 500 when enabled, step 500). */
@@ -138,7 +158,7 @@ typedef struct app_settings_t {
     int client_refresh_rate_x100;
     /**
      * When true on webOS, map preset 30/60/120/240 fps to NTSC fractional rates
-     * (e.g. 120 → 11988). When false, presets use integer fps (client_refresh_rate_x100 = 0).
+     * (e.g. 120 â†’ 11988). When false, presets use integer fps (client_refresh_rate_x100 = 0).
      */
     bool use_ntsc_refresh;
     bool auto_adjust_bitrate;
@@ -161,6 +181,15 @@ typedef struct app_settings_t {
     bool stream_priority;
     /** Home screen game grid rows (LAUNCHER_GRID_ROWS_MIN..MAX). Fewer rows mean larger covers. */
     int launcher_grid_rows;
+    /** Stream on-screen keyboard layout (KEYBOARD_LAYOUT_*); keys are sent by position, so it should match the PC. */
+    int keyboard_layout;
+    /** Button icons shown in the UI (CONTROLLER_GLYPHS_*): Xbox letters or PlayStation symbols. */
+    int controller_glyphs;
+    /** Picture calibration offsets (PICTURE_*_LIMIT); temperature > 0 is warmer. */
+    int picture_brightness;
+    int picture_contrast;
+    int picture_saturation;
+    int picture_temperature;
     /** Stream menu shortcuts of the user's own, kept in the [shortcuts] section. */
     shortcut_t custom_shortcuts[SHORTCUTS_CUSTOM_MAX];
     int custom_shortcuts_count;
@@ -191,7 +220,7 @@ extern const size_t audio_config_len;
 #define RES_1080P RES_MERGE(1920, 1080)
 #define RES_1440P RES_MERGE(2560, 1440)
 #define RES_1800P RES_MERGE(3200, 1800)
-/** ~90% of 4K (3584×2016); practical limit on LG C5 without cumulative 4K delay */
+/** ~90% of 4K (3584Ã—2016); practical limit on LG C5 without cumulative 4K delay */
 #define RES_3_6K RES_MERGE(3584, 2016)
 #define RES_4K RES_MERGE(3840, 2160)
 
@@ -213,7 +242,7 @@ void settings_sync_refresh_rate(app_settings_t *config);
 /** webOS: apply NTSC x100 only when use_ntsc_refresh for 30/60/120/240; else clear for presets. */
 void settings_reconcile_refresh_rate(app_settings_t *config);
 
-/** NTSC refresh rate (Hz × 100) for a nominal FPS preset, or 0 if not mapped (e.g. 144). */
+/** NTSC refresh rate (Hz Ã— 100) for a nominal FPS preset, or 0 if not mapped (e.g. 144). */
 int settings_ntsc_refresh_rate_x100_for_fps(int nominal_fps);
 
 /** On webOS, set or clear client_refresh_rate_x100 for a preset FPS based on use_ntsc_refresh. */

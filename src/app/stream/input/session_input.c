@@ -215,6 +215,11 @@ void stream_input_exclude_gamepad(stream_input_t *input, app_gamepad_state_t *ga
     if (input->started) {
         stream_input_send_gamepad_remove(input, gamepad);   /* BEFORE the bit */
     }
+#if TARGET_WEBOS
+    /* The host's rumble that upstream held back for its waveform haptics is not owed to a pad the bridge has. */
+    gamepad->rumble_low = gamepad->rumble_high = 0;
+    gamepad->rumble_held = false;
+#endif
     input->moonlightExcludedMask |= (uint16_t) (1u << gamepad->gs_id);
 }
 
