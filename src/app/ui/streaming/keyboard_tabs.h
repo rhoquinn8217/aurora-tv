@@ -36,7 +36,15 @@
  * is Backspace, Triangle latches Shift, L1 types a space, R1 switches the layout,
  * Options is Enter and Circle closes it (lvgl/input/lv_drv_sdl_key.c), and a key
  * sent while it is open goes to the PC. So a click on one of its hints does what
- * the button does there, through the keyboard itself. */
+ * the button does there, through the keyboard itself.
+ *
+ * ⭐ A KEY'S NAME TOO LONG FOR ITS KEY (keyboard_tabs_fit_name; rhoquinn8217,
+ * 2026-12-19, shown "Pause", "Home" and "NumLk" wrapped on the C1 and a mockup of them
+ * smaller on one line: "fix it"). Upstream draws a name of more than two letters in
+ * the small font and does not measure it again: on the C1 those three are wider than
+ * their keys in it, so their end went to a second line, under the key and cut off. A
+ * name still too wide is drawn in three quarters of the small size (util/font.h), on one
+ * line; a name that fits is drawn as upstream chose. */
 
 #pragma once
 
@@ -58,3 +66,9 @@ void keyboard_tabs_place(void);
  * keyboard's own, and what its button does on the keyboard is done; false for any
  * other hint, and for the keyboard's Cross, which the interface's Enter presses. */
 bool keyboard_tabs_hint_clicked(const lv_obj_t *item, ui_button_t button);
+
+/* For upstream's keyboard (soft_keyboard.c, kbd_draw), once it has chosen a key's font
+ * and measured `name` in it: a name wider than `room` gets the tiny font, and `size` its
+ * size in that (the header). Nothing changes for a name that fits. */
+void keyboard_tabs_fit_name(lv_obj_t *board, const char *name, lv_coord_t room, const lv_font_t **font,
+                            lv_point_t *size);

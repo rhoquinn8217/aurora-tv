@@ -8,7 +8,7 @@
 #include "util/font.h"   /* app_fonts_t, which the theme's header names without declaring */
 #include "lvgl/theme/lv_theme_moonlight.h"
 #include "ui/common/keyboard_text.h"
-#include "ui/common/pad_marks.h"
+#include "ui/common/pad_hint.h"
 #include "ui/ui_input.h"
 #include "util/i18n.h"
 
@@ -203,15 +203,21 @@ static void box_clicked(lv_event_t *event) {
     }
 }
 
-static void legend_item(lv_obj_t *legend, pad_mark_t mark, const char *words) {
+/* ⭐ UPSTREAM'S CAP FOR EACH BUTTON (rhoquinn8217, 2026-12-19: "Lets ues gui's symbols
+ * during testing and we will see if its feels better"; ui/common/pad_hint.h), at the size
+ * of upstream's own hints: its A, B, X and Y or its PlayStation symbols, as its
+ * "Controller layout" says, and on Auto the pad in hand's. ⓘ By what each button does:
+ * the pad's keys are the interface's (Enter, Delete, Esc), which "Swap ABXY" moves, and
+ * upstream's cap moves with it. Until then this fork's own marks, by their place. */
+static void legend_item(lv_obj_t *legend, ui_button_t button, const char *words) {
     lv_obj_t *item = lv_obj_create(legend);
     lv_obj_remove_style_all(item);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(item, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(item, LV_DPX(4), 0);
-    pad_mark_create(item, mark, pad_family_current(), LV_DPX(14), lv_color_hex(LEGEND_TEXT));
+    lv_obj_set_style_pad_column(item, LV_DPX(6), 0);
+    pad_hint_pad_cap(item, button, 0);
     lv_obj_t *label = lv_label_create(item);
     lv_obj_set_style_text_font(label, lv_theme_get_font_small(legend), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(LEGEND_TEXT), 0);
@@ -275,9 +281,9 @@ static void pad_create(box_parts_t *parts) {
     lv_obj_set_flex_align(legend, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(legend, LV_DPX(14), 0);
     lv_obj_set_grid_cell(legend, LV_GRID_ALIGN_CENTER, 0, 3, LV_GRID_ALIGN_START, 4, 1);
-    legend_item(legend, PAD_MARK_SOUTH, locstr("type"));
-    legend_item(legend, PAD_MARK_WEST, locstr("delete"));
-    legend_item(legend, PAD_MARK_EAST, locstr("cancel"));
+    legend_item(legend, UI_BUTTON_A, locstr("type"));
+    legend_item(legend, UI_BUTTON_X, locstr("delete"));
+    legend_item(legend, UI_BUTTON_B, locstr("cancel"));
     parts->legend = legend;
 
     lv_obj_add_event_cb(pad, pad_pressed, LV_EVENT_VALUE_CHANGED, parts);

@@ -134,6 +134,19 @@ void bridge_overlay_quick_back(streaming_controller_t *controller, lv_obj_t *tit
  * the row upstream's page is to leave out: `mouse_row` says whether it is that row. */
 bool bridge_overlay_quick_row_hidden(const streaming_controller_t *controller, bool mouse_row);
 
+/* ⭐ A ROW OF UPSTREAM'S PAGES, MADE IN NO FOCUS GROUP (rhoquinn8217, 2026-12-19, of the
+ * darker boxes behind the values on upstream's quick settings page: "Fix it"). Upstream
+ * makes its Settings and Shortcuts pages' rows while the page is in view, and a button the
+ * theme makes joins LVGL's default group as it is made: alone there, it takes the focus,
+ * and upstream takes it out at once. The theme's tenth of a second of colour change then
+ * runs towards the theme's grey, the colour the row had at that moment, and LVGL paints
+ * nothing again when it ends: the row stays grey under upstream's own navy until something
+ * on it is drawn again, and a value changed is drawn again alone, in navy, as a box. This
+ * makes the row with no default group to join, as this fork's own pages do
+ * (ui/common/menu_page.c, button_create, 2026-12-15). Called by upstream's row maker
+ * (streaming.view.c, streaming_shortcut_item) in place of lv_btn_create(). */
+lv_obj_t *bridge_overlay_row_button(lv_obj_t *list);
+
 /* The stream menu steps aside for a page that stands where it does, and is back as
  * that page closes: the page is a tenth see-through, and the menu's cards showed
  * through it. Only the menu's dock: the overlay it stands on stays, and with it the

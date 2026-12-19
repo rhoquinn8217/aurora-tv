@@ -600,7 +600,7 @@ static lv_obj_t *dock_pill(lv_obj_t *parent, streaming_controller_t *controller,
 }
 
 lv_obj_t *streaming_shortcut_item(lv_obj_t *list, const char *name, const char *chord, bool custom) {
-    lv_obj_t *btn = lv_btn_create(list);
+    lv_obj_t *btn = bridge_overlay_row_button(list);   /* This fork: made in no focus group, so the row is painted its own colour. Why: ctmbridge/NOTES.md, "Upstream's rows painted grey". */
     if (lv_obj_get_group(btn) != NULL) {
         lv_group_remove_obj(btn);
     }

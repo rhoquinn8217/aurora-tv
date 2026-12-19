@@ -43,6 +43,7 @@ typedef struct hint_t {
     ui_button_t button;  /* the one the hint asks for, before "Swap ABXY" */
     hint_look_t look;    /* LOOK_KEYBOARD, or LOOK_UPSTREAM while upstream draws it */
     lv_coord_t width;    /* upstream's own width for the cap, to give back */
+    bool pad_only;       /* a pad's button in a list of this fork's (pad_hint_pad_cap): never a key */
 } hint_t;
 
 /* The keyboard's key the interface reads as each button, by what the hint asks for:
@@ -72,6 +73,12 @@ static bool s_watching = false;
  * every key the keyboard grab hands the interface (pad_hint_keyboard_used); a pad's
  * press clears it. ⓘ Written on the threads that queue events. */
 static SDL_atomic_t s_keyboard;
+/* True while upstream draws a cap of pad_hint_pad_cap's: pad_hint_playstation() answers for
+ * the pad then. Set by cap_draw, which runs before upstream's drawing, and cleared once
+ * the cap is drawn (cap_drawn). */
+static bool s_drawing_pad = false;
+/* The set those caps were last drawn in, to draw them again when it changes. */
+static pad_family_t s_pad_family = PAD_FAMILY_PLAYSTATION;
 
 static bool playstation_in_hand(void) {
     return pad_family_present() && pad_family_current() == PAD_FAMILY_PLAYSTATION;
@@ -127,7 +134,7 @@ static void hint_keyboard(hint_t *hint) {
 
 static void hint_show(hint_t *hint, hint_look_t look) {
     hint_upstream(hint);
-    if (look == LOOK_KEYBOARD && is_ours(hint->button)) {
+    if (look == LOOK_KEYBOARD && is_ours(hint->button) && !hint->pad_only) {
         hint_keyboard(hint);
     }
     /* ⚠️ The whole card is drawn again, not only the cap: anything of ours drawn with the
@@ -141,6 +148,19 @@ static void hint_show(hint_t *hint, hint_look_t look) {
 
 static void hints_tick(lv_timer_t *timer) {
     (void) timer;
+    /* The caps of this fork's lists are the pad in hand's on Auto, a keyboard used or not,
+     * so they are drawn again when that pad's set changes, whether the look of the other
+     * caps does or not: with a keyboard in use, a pad plugged in or out changes the one
+     * and not the other. */
+    const pad_family_t family = pad_hint_family();
+    if (family != s_pad_family) {
+        s_pad_family = family;
+        for (hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
+            if (hint->pad_only) {
+                lv_obj_invalidate(hint->cap);
+            }
+        }
+    }
     const hint_look_t look = look_wanted();
     if (look == s_look) {
         return;
@@ -159,9 +179,12 @@ static void hints_tick(lv_timer_t *timer) {
  * symbols. This runs BEFORE that handler: with a keyboard in use it draws the key's pill
  * and ends the event there, so upstream's never paints under it; otherwise it does
  * nothing and upstream's draws. The key's name is an object of ours inside the cap
- * (hint->mark) and draws itself after. */
+ * (hint->mark) and draws itself after. It also tells pad_hint_playstation() whether the
+ * cap upstream is about to draw is one of this fork's lists' (pad_hint_pad_cap), until
+ * cap_drawn. */
 static void cap_draw(lv_event_t *event) {
     const hint_t *hint = lv_event_get_user_data(event);
+    s_drawing_pad = hint->pad_only;
     if (hint->look != LOOK_KEYBOARD) {
         return;
     }
@@ -201,6 +224,13 @@ static void cap_outline(lv_event_t *event) {
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_target(event), &area);
     lv_draw_rect(lv_event_get_draw_ctx(event), &rect, &area);
+}
+
+/* Upstream has drawn a cap of pad_hint_pad_cap's: pad_hint_playstation() answers for what
+ * is in use again. */
+static void cap_drawn(lv_event_t *event) {
+    (void) event;
+    s_drawing_pad = false;
 }
 
 /* The cap goes, and our mark with it. */
@@ -264,6 +294,11 @@ void pad_hint_keyboard_used(void) {
 }
 
 bool pad_hint_playstation(void) {
+    /* A cap of this fork's lists, being drawn: the pad's (pad_hint_pad_cap). Upstream asks
+     * its setting after this, so Xbox and PlayStation stay as chosen there too. */
+    if (s_drawing_pad) {
+        return pad_hint_family() == PAD_FAMILY_PLAYSTATION;
+    }
     /* What the caps on screen show, while there are any: they change together, four
      * times a second, and upstream's words change with them and never before. */
     return (s_timer != NULL ? s_look : look_wanted()) == LOOK_PLAYSTATION;
@@ -302,6 +337,63 @@ void pad_hint_cap_made(lv_obj_t *cap, ui_button_t button) {
      * a pad's for up to a quarter of a second; the timer changes them all together after. */
     hints_tick(NULL);
     hint_show(hint, s_look);
+}
+
+pad_family_t pad_hint_family(void) {
+    if (app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_XBOX) {
+        return PAD_FAMILY_XBOX;
+    }
+    if (app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_PLAYSTATION) {
+        return PAD_FAMILY_PLAYSTATION;
+    }
+    return pad_family_current();
+}
+
+lv_obj_t *pad_hint_pad_cap(lv_obj_t *parent, ui_button_t button, lv_coord_t size) {
+    lv_obj_t *cap = button_hint_cap(parent, button);
+    /* pad_hint_cap_made() put its hint first. */
+    hint_t *hint = s_hints;
+    if (hint == NULL || hint->cap != cap) {
+        return cap;
+    }
+    hint->pad_only = true;
+    /* A keyboard's key, if one was in use as the cap was made: upstream's cap again. */
+    hint_upstream(hint);
+    if (size > 0) {
+        lv_obj_set_size(cap, size, size);
+        hint->width = size;
+    }
+    lv_obj_add_event_cb(cap, cap_drawn, LV_EVENT_DRAW_MAIN_END, hint);
+    return cap;
+}
+
+bool pad_hint_face_at(pad_mark_t mark, ui_button_t *button) {
+    ui_button_t at;
+    switch (mark) {
+        case PAD_MARK_SOUTH:
+            at = UI_BUTTON_A;
+            break;
+        case PAD_MARK_EAST:
+            at = UI_BUTTON_B;
+            break;
+        case PAD_MARK_WEST:
+            at = UI_BUTTON_X;
+            break;
+        case PAD_MARK_NORTH:
+            at = UI_BUTTON_Y;
+            break;
+        default:
+            return false;
+    }
+    /* Upstream's cap draws the button that does what it is asked for, which "Swap ABXY"
+     * moves (button_hint.c, physical_button: A with B, X with Y). Asked for the one the
+     * swap puts here, it draws the button that sits here. */
+    if (app_configuration != NULL && app_configuration->swap_abxy) {
+        static const ui_button_t swapped[] = {UI_BUTTON_B, UI_BUTTON_A, UI_BUTTON_Y, UI_BUTTON_X};
+        at = swapped[at];
+    }
+    *button = at;
+    return true;
 }
 
 /* ---------------------------------------------------- a hint clicked -- */

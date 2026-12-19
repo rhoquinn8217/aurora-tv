@@ -74,6 +74,10 @@ int app_font_init(app_fonts_t *fonts, int dpi) {
                 if (fontset.small_bold) {
                     fontset.small_bold->fallback = fontset.fallback->small_bold;
                 }
+                /* This fork: and the tiny font's (font.h). */
+                if (fontset.tiny) {
+                    fontset.tiny->fallback = fontset.fallback->tiny;
+                }
             } else {
                 free(fontset.fallback);
                 fontset.fallback = NULL;
@@ -121,6 +125,11 @@ static bool fontset_load_fc(app_fontset_t *set, FcPattern *font) {
         if (lv_ft_font_init(&ft_info_sm_bold)) {
             set->small_bold = ft_info_sm_bold.font;
         }
+        /* This fork: three quarters of the small size too (font.h). */
+        lv_ft_info_t ft_info_tiny = {.name=(char *) file, .style = FT_FONT_STYLE_NORMAL, .weight = set->small_size * 3 / 4};
+        if (lv_ft_font_init(&ft_info_tiny)) {
+            set->tiny = ft_info_tiny.font;
+        }
         return true;
     }
     return false;
@@ -165,12 +174,14 @@ static void fontset_destroy_fonts(app_fontset_t *fontset) {
     lv_ft_font_destroy(fontset->normal);
     lv_ft_font_destroy(fontset->small);
     lv_ft_font_destroy(fontset->small_bold);   /* This fork (font.h) */
+    lv_ft_font_destroy(fontset->tiny);   /* This fork (font.h) */
     app_fontset_t *fallback = fontset->fallback;
     if (fallback) {
         lv_ft_font_destroy(fallback->large);
         lv_ft_font_destroy(fallback->normal);
         lv_ft_font_destroy(fallback->small);
         lv_ft_font_destroy(fallback->small_bold);   /* This fork (font.h) */
+        lv_ft_font_destroy(fallback->tiny);   /* This fork (font.h) */
         free(fallback);
     }
 }

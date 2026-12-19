@@ -7,6 +7,8 @@
 #include "keyboard_place.h"
 #include "soft_keyboard.h"
 #include "ui/common/pad_marks.h"
+#include "util/font.h"   /* app_fonts_t, which the theme's header names without declaring */
+#include "lvgl/theme/lv_theme_moonlight.h"
 #include "util/i18n.h"
 
 /* Words on the panel, with no box: light, and while pressed this fork's purple. */
@@ -213,4 +215,17 @@ void keyboard_tabs_create(lv_obj_t *keyboard, lv_obj_t *panel) {
     lv_obj_add_event_cb(row, row_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_add_event_cb(panel, panel_resized, LV_EVENT_SIZE_CHANGED, NULL);
     row_place();
+}
+
+void keyboard_tabs_fit_name(lv_obj_t *board, const char *name, lv_coord_t room, const lv_font_t **font,
+                            lv_point_t *size) {
+    if (board == NULL || name == NULL || font == NULL || size == NULL || size->x <= room) {
+        return;
+    }
+    const lv_font_t *tiny = lv_theme_moonlight_get_font_tiny(board);
+    if (tiny == NULL) {
+        return;
+    }
+    *font = tiny;
+    lv_txt_get_size(size, name, tiny, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 }

@@ -9,6 +9,7 @@
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
 #include "stream/input/lock_keys.h"
+#include "ui/common/pad_hint.h"
 #include "ui/common/pad_marks.h"
 #include "ui/root.h"
 #include "ui/streaming/bridge_overlay.h"
@@ -127,6 +128,7 @@ static lv_coord_t s_list_y = -1;
 static lv_obj_t *s_up;
 static bool s_up_open;
 static pad_family_t s_shown_family;
+static pad_family_t s_shown_look;   /* the set its marks are drawn in (mark_create) */
 static lock_keys_mode_t s_shown_mode;
 static uint32_t s_mouse_taken;   /* the mouse's buttons pressed on one of Aurora's, one bit each, until let go */
 
@@ -153,14 +155,24 @@ static lv_obj_t *words_create(lv_obj_t *parent, const char *words, const lv_font
     return label;
 }
 
-/* ⭐ A FACE BUTTON'S MARK IN ITS OWN COLOUR, in the three lists, the numpad and the
- * question (rhoquinn8217, 2026-12-14: "Update our Desktop Mode Legend with the gui's
- * colors for xbox button symbols and our newly colored ps symbols"): the cross, circle,
- * square and triangle as upstream's caps show them with a PlayStation pad in hand
- * (ui/common/pad_hint.h), an Xbox pad's A, B, X and Y in upstream's four. The other
- * marks stay in the lists' own colour (ui/common/pad_marks.h, pad_mark_color). */
+/* ⭐ A FACE BUTTON IS UPSTREAM'S CAP, in the three lists, the numpad and the question
+ * (rhoquinn8217, 2026-12-19: "Lets ues gui's symbols during testing and we will see if
+ * its feels better"; ui/common/pad_hint.h): its A, B, X and Y or its PlayStation
+ * symbols, as its "Controller layout" says, and on Auto the pad in hand's. The marks
+ * upstream has none for are this fork's (ui/common/pad_marks.h), in the lists' own
+ * colour, in the set that setting asks for too. `family` is the pad in hand's: it says
+ * what a list holds (a touchpad's rows or none), not how a mark is drawn.
+ * ⓘ From 2026-12-14 a face button was this fork's own mark in its own colour
+ * (rhoquinn8217: "Update our Desktop Mode Legend with the gui's colors for xbox button
+ * symbols and our newly colored ps symbols"), the pad in hand's whatever the setting. */
 static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height) {
-    return pad_mark_create(parent, mark, family, height, pad_mark_color(mark, family, NUMPAD_MARK));
+    (void) family;
+    ui_button_t face;
+    if (pad_hint_face_at(mark, &face)) {
+        return pad_hint_pad_cap(parent, face, height);
+    }
+    const pad_family_t look = pad_hint_family();
+    return pad_mark_create(parent, mark, look, height, pad_mark_color(mark, look, NUMPAD_MARK));
 }
 
 static void key_create(lv_obj_t *parent, const char *words, bool digit, pad_mark_t mark, pad_family_t family) {
@@ -766,13 +778,15 @@ void lock_numpad_tick(void) {
     }
     const bool open = lock_keys_numpad_open();
     const pad_family_t family = pad_family_current();
+    const pad_family_t look = pad_hint_family();
     bool measure = false;
     if (s_up == NULL || s_up_open != open || s_shown_family != family || s_shown_mode != mode ||
-        s_shown_stick != s_stick) {
+        s_shown_stick != s_stick || s_shown_look != look) {
         take_down();
         s_up = open ? numpad_create(family) : list_create(family, mode);
         s_up_open = open;
         s_shown_family = family;
+        s_shown_look = look;
         s_shown_mode = mode;
         s_shown_stick = s_stick;
         if (!open) {

@@ -427,6 +427,7 @@ static void kbd_draw(lv_event_t *e) {
             font = font_small;
             lv_txt_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         }
+        keyboard_tabs_fit_name(board, text, room, &font, &size);   /* This fork: a name still too wide for its key, smaller and on one line. Why: ctmbridge/NOTES.md, "A key's name too long for its key". */
         label.font = font;
         label.color = ink;
         lv_area_t text_area = area;

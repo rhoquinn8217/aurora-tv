@@ -58,6 +58,17 @@
  * this fork's value of upstream's setting (app_settings.h), its default and the first
  * of upstream's list (settings/panes/basic.pane.c). The rest is here.
  *
+ * ⭐ UPSTREAM'S CAPS IN THIS FORK'S LISTS TOO (rhoquinn8217, 2026-12-19, of Desktop Mode's
+ * list, the lock's numpad and the add-a-computer numpad: "Switch to guy's", then "Lets ues
+ * gui's symbols during testing and we will see if its feels better"): a face button there
+ * is upstream's cap (pad_hint_pad_cap), and a mark upstream has none for, this fork's
+ * (pad_marks.h), is drawn in the set "Controller layout" asks for (pad_hint_family). Those
+ * lists say what a PAD's buttons do, so their caps are never a keyboard's keys: on Auto
+ * they are the pad in hand's, a keyboard used since or not. While upstream draws one of
+ * them, pad_hint_playstation() answers for that pad, and for nothing else.
+ * ⓘ Until then their face buttons were this fork's coloured shapes, the pad in hand's
+ * whatever the setting.
+ *
  * ⓘ HOW OURS STANDS IN UPSTREAM'S CAP. Since its 1.6.0 upstream's cap is one object that
  * draws itself, from its setting or pad_hint_playstation(), each time it is drawn. While
  * a keyboard is in use, a handler of ours that runs BEFORE upstream's draws the key's
@@ -71,6 +82,7 @@
 #include "lvgl.h"
 
 #include "button_hint.h"
+#include "pad_marks.h"
 
 /* What marks a key a hint's click sends, in SDL's window field: no window has this
  * number. ⓘ The keyboard grab's own marks are the two before it
@@ -91,3 +103,17 @@ void pad_hint_item_made(lv_obj_t *item, ui_button_t button);
 
 /* A keyboard is what is in use (the header). ⓘ Safe on any thread: it only stores. */
 void pad_hint_keyboard_used(void);
+
+/* Upstream's cap for a pad's button in a list of this fork's (the header): `button` the
+ * one asked for, as for button_hint_cap(), `size` high and wide, or upstream's own size
+ * with 0. Drawn by upstream in the set pad_hint_family() gives, never as a key. */
+lv_obj_t *pad_hint_pad_cap(lv_obj_t *parent, ui_button_t button, lv_coord_t size);
+
+/* What to ask upstream's cap for, to show the face button where `mark` sits: a mark is a
+ * button by its place, and "Swap ABXY" moves what upstream's A, B, X and Y are drawn as.
+ * False for a mark that is no face button. */
+bool pad_hint_face_at(pad_mark_t mark, ui_button_t *button);
+
+/* The set "Controller layout" asks for: Xbox's or PlayStation's as chosen, and on Auto
+ * the pad in hand's (pad_marks.h, pad_family_current). */
+pad_family_t pad_hint_family(void);

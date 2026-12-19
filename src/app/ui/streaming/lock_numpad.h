@@ -6,7 +6,8 @@
  *
  * The list at the top left, the numpad to the right of Windows' login prompt, off the
  * prompt either way (their photo of the lock screen, 2026-11-01: "place it to the right
- * of the login prompt"), each button in its mark (ui/common/pad_marks.h), up for as long
+ * of the login prompt"), each button in its mark (ui/common/pad_marks.h; a face button in
+ * upstream's cap since 2026-12-19, lock_numpad.c, mark_create), up for as long
  * as Windows is locked. It asks for no choice and it is not timed: the four seconds of
  * every other message do not fit something read while using it. ⓘ It takes no input, on
  * the system layer as the notices are. It goes while the overlay or the keyboard has

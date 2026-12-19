@@ -858,6 +858,17 @@ every look. A click on a hint of the on-screen keyboard's own does not press the
 interface's key, which would go to the PC while that keyboard is open: it acts through
 the keyboard (`keyboard_tabs_hint_clicked()`, `ui/streaming/keyboard_tabs.h`).
 
+rhoquinn8217, 2026-12-19, of this fork's own lists, which showed this fork's coloured
+shapes: "Switch to guy's", then "Lets ues gui's symbols during testing and we will see
+if its feels better". So Desktop Mode's list, the lock's numpad and the add-a-computer
+numpad show upstream's cap for each of the four face buttons (`pad_hint_pad_cap()`), in
+the look "Controller layout" asks for, and on Auto the pad in hand's, a keyboard used or
+not: those lists say what a pad's buttons do. The marks upstream has none for (the
+d-pad, the shoulders and triggers, the sticks, the touchpad and the pad's middle
+buttons) stay this fork's (`pad_marks.h`), drawn in the same look. While upstream draws
+one of those caps, `pad_hint_playstation()` answers for that pad. No line of upstream's
+for it.
+
 **Merge guard:** "upstream's hints are handed to ours" and the rules after it;
 "upstream's button caps are handed to ours" and the rules after it.
 
@@ -993,3 +1004,51 @@ Taking either function back compiles: that button's clicks reach the PC behind i
 
 **Merge guard:** "the pinned stats' pin is one of Aurora's buttons over the stream" and
 the rules after it.
+
+## Upstream's rows painted grey
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_shortcut_item()`, the
+line that makes the row; the rest in `src/app/ui/streaming/bridge_overlay.c`
+(`bridge_overlay_row_button()`).
+
+Since v1.6.0 upstream's quick settings page shows each row's value at its right. On the
+C1 a value changed had a darker box behind it, and rhoquinn8217, shown the picture
+(2026-12-19): "Fix it". Upstream paints its rows a dark blue, `0x1C2028`, and those rows
+were still painted the theme's grey, `0x1A1A1A`, under it; a value changed is drawn
+again alone, in the dark blue, so it showed as a box.
+
+The row is a button the theme makes, and LVGL puts a new button in its default group,
+where it takes the focus if the group has none. Upstream takes it out of the group at
+once, and losing the focus starts the theme's tenth of a second of colour change
+towards the colour the row had then: the theme's grey, since upstream gives the row its
+own colour only after. When that change ends, LVGL draws nothing again, so the row
+stays grey on screen until something on it is drawn again. This fork's own pages met
+the same on 2026-12-15 (`ui/common/menu_page.c`, `button_create()`) and make their
+buttons with no default group to join. So does upstream's row maker now. Upstream's
+own line after it takes the row out of its group only when it is in one, which it no
+longer is.
+
+Taking upstream's line back compiles, and the boxes are back.
+
+**Merge guard:** "upstream's rows are made in no focus group".
+
+## A key's name too long for its key
+
+**Where:** `src/app/ui/streaming/soft_keyboard.c`, `kbd_draw()`, one line once a key's
+font is chosen. A font three quarters of the small size, `tiny`: in
+`src/app/util/font.h` and `font.c`, loaded, given its fallback and freed beside the
+others, and its getter in `src/app/lvgl/theme/lv_theme_moonlight.h` and `.c`. The rest
+in `src/app/ui/streaming/keyboard_tabs.c` (`keyboard_tabs_fit_name()`).
+
+Upstream's on-screen keyboard draws a key's name of more than two letters in the small
+font and does not measure it again. On the C1 "Pause", "Home" and "NumLk" are wider
+than their keys in that font, so LVGL wrapped their end to a second line, under the
+key's edge. rhoquinn8217, 2026-12-19, shown them and a picture of the same names
+smaller on one line: "fix it". So a name still too wide for its key is drawn in the
+tiny font, on one line. Every other name is drawn as upstream chose.
+
+Taking upstream's line back compiles, and those names wrap again; nothing else reads
+the tiny font.
+
+**Merge guard:** "a key's name too long for its key is drawn smaller" and the rules
+after it.

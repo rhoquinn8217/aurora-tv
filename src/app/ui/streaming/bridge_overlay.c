@@ -936,6 +936,14 @@ bool bridge_overlay_quick_row_hidden(const streaming_controller_t *controller, b
            lv_obj_has_flag(controller->vmouse_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
+lv_obj_t *bridge_overlay_row_button(lv_obj_t *list) {
+    lv_group_t *joined = lv_group_get_default();
+    lv_group_set_default(NULL);
+    lv_obj_t *button = lv_btn_create(list);
+    lv_group_set_default(joined);
+    return button;
+}
+
 void bridge_overlay_menu_aside(bool aside) {
     /* ⓘ Upstream shows its dock at every opening of the menu (show_overlay), so a
      * menu opened afresh is never without it, whatever was left here. */

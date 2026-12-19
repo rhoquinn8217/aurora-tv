@@ -815,10 +815,25 @@ need "... and of X" \
      src/app/ui/common/pad_marks.c "^#define COLOR_X 0x3A8BF0"
 need "... and of Y" \
      src/app/ui/common/pad_marks.c "^#define COLOR_Y 0xF2C318"
-need "the lists draw a face button in its own colour" \
-     src/app/ui/streaming/lock_numpad.c "pad_mark_color(mark, family, NUMPAD_MARK)"
+need "the lists draw a mark upstream has no cap for in the lists' own colour" \
+     src/app/ui/streaming/lock_numpad.c "pad_mark_color(mark, look, NUMPAD_MARK)"
 # ⓘ Upstream's caps took a PlayStation pad's four from the same place from 2026-12-13 until
 # 2026-12-19, when its own PlayStation symbols replaced them ("Controller layout", Auto).
+# ⓘ And from 2026-12-19 the lists' face buttons are upstream's own caps too ("Lets ues
+# gui's symbols during testing and we will see if its feels better"; ui/common/pad_hint.h,
+# pad_hint_pad_cap): the copies above are kept for this fork's shapes, should it go back.
+need "the lists draw a face button as upstream's cap" \
+     src/app/ui/streaming/lock_numpad.c "return pad_hint_pad_cap(parent, face, height);"
+need "... and so does the add-a-computer numpad's legend" \
+     src/app/ui/launcher/add_server_box.c "pad_hint_pad_cap(item, button, 0);"
+# ⓘ This one reads UPSTREAM'S file: ours tells upstream's look question which pad a cap
+# is for only while that cap is drawn (pad_hint.c, cap_draw), so upstream must ask it
+# each time it draws a face cap, not once for all of them.
+in_order "... which upstream draws in the pad's look, asking it as each is drawn" \
+     src/app/ui/common/button_hint.c "static void cap_draw(lv_event_t *e) {" \
+     "if (button <= UI_BUTTON_Y) {" "bool ps = playstation();"
+need "... and the pad's look is ours to give only until that cap is drawn" \
+     src/app/ui/common/pad_hint.c "lv_obj_add_event_cb(cap, cap_drawn, LV_EVENT_DRAW_MAIN_END, hint);"
 
 # --- A focused button's ring stays violet (rhoquinn8217, 2026-12-14) ---
 # Upstream v1.4.0 gave a focused button the ring of its focus colour, which is blue.
@@ -1389,6 +1404,35 @@ in_order "... stays first in the group, which upstream empties of its rows befor
 in_order "... and Up from the first row reaches it" \
      src/app/ui/streaming/streaming.controller.c "static void shortcut_row_key(lv_event_t *e) {" \
      "case LV_KEY_UP:" "lv_group_focus_prev(group);"
+
+# --- Upstream's rows painted grey (rhoquinn8217, 2026-12-19) ---
+# ⓘ A line of ours in upstream's streaming.view.c, in place of its lv_btn_create():
+# the row is made in no focus group, so it never takes and loses the focus before
+# upstream gives it its colour. Taking upstream's back compiles, and a value changed
+# on its quick settings page shows a darker box behind it again.
+need "upstream's rows are made in no focus group" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t \*btn = bridge_overlay_row_button(list);"
+absent_in_function "... and upstream's row maker makes none of its own" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_shortcut_item(" "lv_btn_create("
+
+# --- A key's name too long for its key (rhoquinn8217, 2026-12-19) ---
+# ⓘ A line of ours in upstream's soft_keyboard.c once it has chosen a key's font, and
+# a font three quarters of the small size in upstream's font.c and font.h, with its
+# getter in its theme. Taking the line back compiles, and "Pause", "Home" and "NumLk"
+# wrap to a second line under their keys again on the C1.
+in_order "a key's name too long for its key is drawn smaller" \
+     src/app/ui/streaming/soft_keyboard.c "static void kbd_draw(lv_event_t *e) {" \
+     "font = font_small;" "keyboard_tabs_fit_name(board, text, room, &font, &size);"
+need "... in the tiny font, which a font set holds" \
+     src/app/util/font.h "lv_font_t \*tiny;"
+need "... which is loaded" \
+     src/app/util/font.c "set->tiny = ft_info_tiny.font;"
+need "... with its fallback" \
+     src/app/util/font.c "fontset.tiny->fallback = fontset.fallback->tiny;"
+need_count "... and freed, the set's and its fallback's" \
+     src/app/util/font.c "lv_ft_font_destroy(.*->tiny);" 2
+need "... and the theme gives it" \
+     src/app/lvgl/theme/lv_theme_moonlight.c "^const lv_font_t \*lv_theme_moonlight_get_font_tiny(lv_obj_t \*obj) {"
 
 # --- a Settings window's X closes as Select comes up (rhoquinn8217, 2026-12-16) ---
 # ⓘ A line of ours in upstream's settings.controller.c, in place of upstream's
