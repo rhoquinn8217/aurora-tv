@@ -1446,6 +1446,20 @@ absent_in_function "... and upstream's close call does not come back in that fun
      src/app/ui/settings/settings.controller.c "static void on_detail_key(lv_event_t *e) {" \
      "settings_request_close_pane_popup(controller);"
 
+# --- Upstream's PlayStation symbols, drawn even (rhoquinn8217, 2026-12-19) ---
+# "the cross symbol seem too thin while the other are thicker. The circle symbol doesn't
+# seem centered" / "Fix gui's so that the button look better." draw_ps_symbol() in upstream's
+# button_hint.c draws the cross as thick as the other three symbols' stroke, and every
+# symbol on the cap's true middle (half a pixel up and left on an even cap before, the cross
+# and the triangle a whole pixel). A merge that takes upstream's side of that function or of
+# fill_diagonal() brings both faults back.
+need "the PlayStation cross as thick as the other symbols' stroke" \
+     src/app/ui/common/button_hint.c "1000 + 707) / 1414"
+need "... its bars' odd thickness split half a pixel along the bar" \
+     src/app/ui/common/button_hint.c "lv_coord_t o = (lv_coord_t) (k & 1);"
+need "... and every PlayStation symbol on the cap's middle" \
+     src/app/ui/common/button_hint.c "lv_coord_t e = (lv_coord_t) ((size & 1) == 0);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

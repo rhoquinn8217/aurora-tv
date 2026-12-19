@@ -111,27 +111,36 @@ static void fill_polygon(lv_draw_ctx_t *ctx, const lv_point_t *points, uint16_t 
     lv_draw_polygon(ctx, &rect, points, count);
 }
 
-/* A bar of the cross from (ax, ay) to (bx, by) along a diagonal, t thick. */
+/* A bar of the cross from (ax, ay) to (bx, by) along a diagonal, k * sqrt(2) pixels thick
+ * (k = 3: 4.2). The points are pixels' corners, as every polygon's are. */
 static void fill_diagonal(lv_draw_ctx_t *ctx, lv_coord_t ax, lv_coord_t ay, lv_coord_t bx, lv_coord_t by,
-                          lv_coord_t t, lv_color_t color) {
-    /* Offset perpendicular to a 45-degree bar: half the thickness on each axis. (sy, -sx)
-     * keeps the same winding for both bars; an offset along the bar gives a polygon with no
-     * area, which is how the second bar of the cross went missing. */
-    lv_coord_t h = (lv_coord_t) LV_MAX(1, t * 7 / 20);
+                          lv_coord_t k, lv_color_t color) {
+    /* Offset perpendicular to a 45-degree bar: k/2 along (sy, -sx), which keeps the same winding
+     * for both bars; an offset along the bar gives a polygon with no area, which is how the
+     * second bar of the cross went missing. An odd k has no whole half: each end then moves half
+     * a pixel out along the bar (o), which keeps both sides at 45 degrees, the ends square and
+     * the bar on its diagonal. (This fork, 2026-12-19: the offset was t * 7 / 20 rounded down,
+     * 1 px, so the bars were 2.8 px beside the 4 or 5 px stroke of the other three symbols.) */
     lv_coord_t sx = bx > ax ? 1 : -1, sy = by > ay ? 1 : -1;
-    lv_coord_t px = (lv_coord_t) (sy * h), py = (lv_coord_t) (-sx * h);
+    lv_coord_t o = (lv_coord_t) (k & 1);
     lv_point_t p[4] = {
-            {(lv_coord_t) (ax + px), (lv_coord_t) (ay + py)},
-            {(lv_coord_t) (bx + px), (lv_coord_t) (by + py)},
-            {(lv_coord_t) (bx - px), (lv_coord_t) (by - py)},
-            {(lv_coord_t) (ax - px), (lv_coord_t) (ay - py)},
+            {(lv_coord_t) (ax + (k * sy - o * sx) / 2), (lv_coord_t) (ay + (-k * sx - o * sy) / 2)},
+            {(lv_coord_t) (bx + (k * sy + o * sx) / 2), (lv_coord_t) (by + (-k * sx + o * sy) / 2)},
+            {(lv_coord_t) (bx + (-k * sy + o * sx) / 2), (lv_coord_t) (by + (k * sx + o * sy) / 2)},
+            {(lv_coord_t) (ax + (-k * sy - o * sx) / 2), (lv_coord_t) (ay + (k * sx - o * sy) / 2)},
     };
     fill_polygon(ctx, p, 4, color);
 }
 
 static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_t button, lv_color_t color) {
     lv_coord_t size = lv_area_get_width(area);
-    lv_coord_t cx = (lv_coord_t) ((area->x1 + area->x2) / 2), cy = (lv_coord_t) ((area->y1 + area->y2) / 2);
+    /* The cap's middle is the pixel (cx, cy) when its size is odd, and the corner below and right
+     * of it when the size is even (e = 1), as it usually is. So a box runs from cx - n to
+     * cx + n + e, and a polygon, whose points are pixels' corners, from cx - n + e to cx + n + 1.
+     * (This fork, 2026-12-19: drawn about cx alone, every symbol sat half a pixel up and to the
+     * left on an even cap, and the cross and the triangle a whole pixel.) */
+    lv_coord_t cx = (lv_coord_t) (area->x1 + (size - 1) / 2), cy = (lv_coord_t) (area->y1 + (size - 1) / 2);
+    lv_coord_t e = (lv_coord_t) ((size & 1) == 0);
     lv_coord_t r = (lv_coord_t) (size * 24 / 100);
     lv_coord_t stroke = (lv_coord_t) LV_MAX(2, size / 10);
     lv_color_t bg = lv_color_hex(CAP_BG);
@@ -139,38 +148,48 @@ static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_
         return;
     }
     switch (button) {
-        case UI_BUTTON_A: /* cross */
-            fill_diagonal(ctx, (lv_coord_t) (cx - r), (lv_coord_t) (cy - r), (lv_coord_t) (cx + r), (lv_coord_t) (cy + r),
-                          stroke, color);
-            fill_diagonal(ctx, (lv_coord_t) (cx - r), (lv_coord_t) (cy + r), (lv_coord_t) (cx + r), (lv_coord_t) (cy - r),
-                          stroke, color);
+        case UI_BUTTON_A: { /* cross */
+            /* As thick as the others' stroke, to the nearest k * sqrt(2) that fill_diagonal draws,
+             * with arms an eighth shorter than the circle's radius, so the thicker cross is no
+             * wider than the circle (this fork's own marks drew it so). */
+            lv_coord_t k = (lv_coord_t) LV_MAX(1, (stroke * 1000 + 707) / 1414);
+            lv_coord_t arm = (lv_coord_t) (r - r / 8);
+            lv_coord_t x1 = (lv_coord_t) (cx - arm + e), x2 = (lv_coord_t) (cx + arm + 1);
+            lv_coord_t y1 = (lv_coord_t) (cy - arm + e), y2 = (lv_coord_t) (cy + arm + 1);
+            fill_diagonal(ctx, x1, y1, x2, y2, k, color);
+            fill_diagonal(ctx, x1, y2, x2, y1, k, color);
             break;
+        }
         case UI_BUTTON_B: /* circle */
-            fill_rect(ctx, (lv_coord_t) (cx - r), (lv_coord_t) (cy - r), (lv_coord_t) (cx + r), (lv_coord_t) (cy + r),
-                      LV_RADIUS_CIRCLE, color);
-            fill_rect(ctx, (lv_coord_t) (cx - r + stroke), (lv_coord_t) (cy - r + stroke), (lv_coord_t) (cx + r - stroke),
-                      (lv_coord_t) (cy + r - stroke), LV_RADIUS_CIRCLE, bg);
+            fill_rect(ctx, (lv_coord_t) (cx - r), (lv_coord_t) (cy - r), (lv_coord_t) (cx + r + e),
+                      (lv_coord_t) (cy + r + e), LV_RADIUS_CIRCLE, color);
+            fill_rect(ctx, (lv_coord_t) (cx - r + stroke), (lv_coord_t) (cy - r + stroke),
+                      (lv_coord_t) (cx + r - stroke + e), (lv_coord_t) (cy + r - stroke + e), LV_RADIUS_CIRCLE, bg);
             break;
         case UI_BUTTON_X: { /* square */
             lv_coord_t s = (lv_coord_t) (r * 9 / 10);
-            fill_rect(ctx, (lv_coord_t) (cx - s), (lv_coord_t) (cy - s), (lv_coord_t) (cx + s), (lv_coord_t) (cy + s), 0,
-                      color);
-            fill_rect(ctx, (lv_coord_t) (cx - s + stroke), (lv_coord_t) (cy - s + stroke), (lv_coord_t) (cx + s - stroke),
-                      (lv_coord_t) (cy + s - stroke), 0, bg);
+            fill_rect(ctx, (lv_coord_t) (cx - s), (lv_coord_t) (cy - s), (lv_coord_t) (cx + s + e),
+                      (lv_coord_t) (cy + s + e), 0, color);
+            fill_rect(ctx, (lv_coord_t) (cx - s + stroke), (lv_coord_t) (cy - s + stroke),
+                      (lv_coord_t) (cx + s - stroke + e), (lv_coord_t) (cy + s - stroke + e), 0, bg);
             break;
         }
         default: { /* triangle */
-            lv_coord_t top = (lv_coord_t) (cy - r), bottom = (lv_coord_t) (cy + r * 3 / 4);
-            lv_point_t outer[3] = {{cx, top}, {(lv_coord_t) (cx + r + r / 6), bottom},
-                                   {(lv_coord_t) (cx - r - r / 6), bottom}};
-            fill_polygon(ctx, outer, 3, color);
+            /* The apex on the middle: one corner on an even cap; on an odd one a pixel wide, the
+             * fourth point, which an even cap leaves out. */
+            lv_coord_t w = (lv_coord_t) (r + r / 6), in = stroke;
+            lv_coord_t top = (lv_coord_t) (cy - r + e), bottom = (lv_coord_t) (cy + r * 3 / 4 + 1);
+            lv_coord_t left = (lv_coord_t) (cx - w + e), right = (lv_coord_t) (cx + w + 1);
+            uint16_t points = (uint16_t) (e ? 3 : 4);
+            lv_point_t outer[4] = {{(lv_coord_t) (cx + 1), top}, {right, bottom}, {left, bottom}, {cx, top}};
+            fill_polygon(ctx, outer, points, color);
             /* The inner triangle: same shape, pulled in by the stroke (twice at the apex). */
-            lv_coord_t in = stroke;
-            lv_point_t inner[3] = {{cx, (lv_coord_t) (top + in * 2)},
-                                   {(lv_coord_t) (cx + r + r / 6 - in * 2), (lv_coord_t) (bottom - in)},
-                                   {(lv_coord_t) (cx - r - r / 6 + in * 2), (lv_coord_t) (bottom - in)}};
+            lv_point_t inner[4] = {{(lv_coord_t) (cx + 1), (lv_coord_t) (top + in * 2)},
+                                   {(lv_coord_t) (right - in * 2), (lv_coord_t) (bottom - in)},
+                                   {(lv_coord_t) (left + in * 2), (lv_coord_t) (bottom - in)},
+                                   {cx, (lv_coord_t) (top + in * 2)}};
             if (inner[1].x > inner[2].x && inner[1].y > inner[0].y) {
-                fill_polygon(ctx, inner, 3, bg);
+                fill_polygon(ctx, inner, points, bg);
             }
             break;
         }
