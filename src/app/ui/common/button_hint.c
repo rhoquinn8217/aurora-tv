@@ -167,7 +167,9 @@ static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_
                       (lv_coord_t) (cx + r - stroke + e), (lv_coord_t) (cy + r - stroke + e), LV_RADIUS_CIRCLE, bg);
             break;
         case UI_BUTTON_X: { /* square */
-            lv_coord_t s = (lv_coord_t) (r * 9 / 10);
+            /* A side about nine tenths of the circle's width, as this fork's own marks have it.
+             * (This fork, 2026-12-19: upstream's r * 9 / 10 was five sixths, and looked small.) */
+            lv_coord_t s = (lv_coord_t) ((r * 10 + 5) / 11);
             fill_rect(ctx, (lv_coord_t) (cx - s), (lv_coord_t) (cy - s), (lv_coord_t) (cx + s + e),
                       (lv_coord_t) (cy + s + e), 0, color);
             fill_rect(ctx, (lv_coord_t) (cx - s + stroke), (lv_coord_t) (cy - s + stroke),
@@ -175,19 +177,25 @@ static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_
             break;
         }
         default: { /* triangle */
-            /* The apex on the middle: one corner on an even cap; on an odd one a pixel wide, the
-             * fourth point, which an even cap leaves out. Its height stays upstream's: the
-             * triangle sits a little high, which puts its weight on the middle. */
-            lv_coord_t w = (lv_coord_t) (r + r / 6), in = stroke;
-            lv_coord_t top = (lv_coord_t) (cy - r), bottom = (lv_coord_t) (cy + r * 3 / 4);
+            /* Equilateral and a little wider than the circle, as this fork's own marks draw it,
+             * with its centre of weight (two thirds of the way down from the apex) on the cap's
+             * middle. (This fork, 2026-12-19: upstream's was as wide as the circle and flatter,
+             * and looked small beside it.) The apex: one corner on an even cap; on an odd one a
+             * pixel wide, the fourth point, which an even cap leaves out. */
+            lv_coord_t w = (lv_coord_t) (r + r / 4);
+            lv_coord_t height = (lv_coord_t) (((2 * w + 1 - e) * 866 + 500) / 1000);
+            lv_coord_t top = (lv_coord_t) (cy + e - (2 * height + 1) / 3), bottom = (lv_coord_t) (top + height);
             lv_coord_t left = (lv_coord_t) (cx - w + e), right = (lv_coord_t) (cx + w + 1);
             uint16_t points = (uint16_t) (e ? 3 : 4);
             lv_point_t outer[4] = {{(lv_coord_t) (cx + 1), top}, {right, bottom}, {left, bottom}, {cx, top}};
             fill_polygon(ctx, outer, points, color);
-            /* The inner triangle: same shape, pulled in by the stroke (twice at the apex). */
+            /* The inner triangle: the outer one pulled in by the stroke, twice at the apex, once at
+             * the base and sqrt(3) times across at the base's corners, so all three sides are as
+             * thick as the circle's ring. */
+            lv_coord_t in = stroke, across = (lv_coord_t) ((stroke * 1732 + 500) / 1000);
             lv_point_t inner[4] = {{(lv_coord_t) (cx + 1), (lv_coord_t) (top + in * 2)},
-                                   {(lv_coord_t) (right - in * 2), (lv_coord_t) (bottom - in)},
-                                   {(lv_coord_t) (left + in * 2), (lv_coord_t) (bottom - in)},
+                                   {(lv_coord_t) (right - across), (lv_coord_t) (bottom - in)},
+                                   {(lv_coord_t) (left + across), (lv_coord_t) (bottom - in)},
                                    {cx, (lv_coord_t) (top + in * 2)}};
             if (inner[1].x > inner[2].x && inner[1].y > inner[0].y) {
                 fill_polygon(ctx, inner, points, bg);

@@ -1459,6 +1459,12 @@ need "... its bars' odd thickness split half a pixel along the bar" \
      src/app/ui/common/button_hint.c "lv_coord_t o = (lv_coord_t) (k & 1);"
 need "... and every PlayStation symbol on the cap's middle" \
      src/app/ui/common/button_hint.c "lv_coord_t e = (lv_coord_t) ((size & 1) == 0);"
+# "the triangle and square symbol seem a bit small. The line thickness is fine but they could
+# expand out little more." The two as this fork's own marks have them beside the circle.
+need "the PlayStation square nine tenths of the circle's width" \
+     src/app/ui/common/button_hint.c "lv_coord_t s = (lv_coord_t) ((r \* 10 + 5) / 11);"
+need "... and the triangle equilateral, a little wider than the circle" \
+     src/app/ui/common/button_hint.c "lv_coord_t w = (lv_coord_t) (r + r / 4);"
 
 echo
 if [ "$fail" -eq 0 ]; then
