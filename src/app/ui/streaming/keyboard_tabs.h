@@ -68,7 +68,9 @@ void keyboard_tabs_place(void);
 bool keyboard_tabs_hint_clicked(const lv_obj_t *item, ui_button_t button);
 
 /* For upstream's keyboard (soft_keyboard.c, kbd_draw), once it has chosen a key's font
- * and measured `name` in it: a name wider than `room` gets the tiny font, and `size` its
- * size in that (the header). Nothing changes for a name that fits. */
-void keyboard_tabs_fit_name(lv_obj_t *board, const char *name, lv_coord_t room, const lv_font_t **font,
+ * and measured `name` in it: a name wider than `width`, the key's own, where LVGL would
+ * wrap it, gets the tiny font, and `size` its size in that (the header). Nothing changes
+ * for a name that fits. ⓘ Not upstream's own room, 4 px less: "ScrLk", "PgUp" and
+ * "PgDn" are wider than that and still fit on one line, and stay as they were. */
+void keyboard_tabs_fit_name(lv_obj_t *board, const char *name, lv_coord_t width, const lv_font_t **font,
                             lv_point_t *size);

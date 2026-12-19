@@ -1422,7 +1422,7 @@ absent_in_function "... and upstream's row maker makes none of its own" \
 # wrap to a second line under their keys again on the C1.
 in_order "a key's name too long for its key is drawn smaller" \
      src/app/ui/streaming/soft_keyboard.c "static void kbd_draw(lv_event_t *e) {" \
-     "font = font_small;" "keyboard_tabs_fit_name(board, text, room, &font, &size);"
+     "font = font_small;" "keyboard_tabs_fit_name(board, text, lv_area_get_width(&area), &font, &size);"
 need "... in the tiny font, which a font set holds" \
      src/app/util/font.h "lv_font_t \*tiny;"
 need "... which is loaded" \
