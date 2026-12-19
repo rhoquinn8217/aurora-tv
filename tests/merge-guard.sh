@@ -1315,6 +1315,9 @@ need "... and no violet ring on the switch over the stream" \
      src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(compact_btn, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
 need "... nor on the pin" \
      src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(pin, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
+# 2026-12-19, seen on the C1: a click on the switch with the menu open left the ring too.
+need "... nor in the menu from a focus no input made, a click's" \
+     src/app/ui/streaming/bridge_overlay.c "if (!streaming_overlay_shown() || lv_indev_get_act() == NULL) {"
 need "... nor put back as the menu closes" \
      src/app/ui/streaming/bridge_overlay.c "if (key_focus && streaming_overlay_shown()) {"
 

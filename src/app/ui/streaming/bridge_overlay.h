@@ -86,11 +86,13 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
  * the stats are in compact mode is a red button like the pin button however it shouldn't
  * be. The pin button should be red"): in the bar upstream leaves the look of a button that
  * is on to the theme, which gives it a red box. The pin keeps it.
- * ⭐ AND NO VIOLET RING ON EITHER WHILE THE MENU IS CLOSED (rhoquinn8217, 2026-12-18:
- * "During the stream there should be no purple hallows"): upstream's switch builds the
- * panel again and focuses the new switch outside any input, and this LVGL gives such a
- * focus the keypad's ring, which then stayed over the stream. In the menu the ring stays.
- * For upstream's two buttons, just made. */
+ * ⭐ AND NO VIOLET RING ON EITHER WHILE THE MENU IS CLOSED, NOR AFTER A CLICK (rhoquinn8217,
+ * 2026-12-18: "During the stream there should be no purple hallows"): upstream's switch
+ * builds the panel again and focuses the new switch outside any input, and this LVGL gives
+ * such a focus the keypad's ring, which then stayed over the stream, and in the menu after a
+ * pointer's click on the switch (seen 2026-12-19). In the menu the ring stays where the keys
+ * put it: upstream gives it back to a switch the keys had reached. For upstream's two
+ * buttons, just made. */
 void bridge_overlay_stats_buttons(lv_obj_t *compact_btn, lv_obj_t *pin);
 
 /* ⭐ THE STATS CARD'S THREE STATES (rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It

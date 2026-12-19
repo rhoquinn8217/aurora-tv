@@ -695,6 +695,13 @@ comment there says the opposite, true of other LVGL builds. So the two marks tak
 no keypad ring while the menu is closed: a focus on either clears it as it comes.
 In the menu the ring is as it was, the keys' way around the panel.
 
+Seen 2026-12-19 on the C1, after upstream's 1.6.0: a mouse click on the switch with
+the menu open left the same ring on it, the panel built again for the click and its
+new switch focused outside any input. So a focus that no input made takes no ring in
+the menu either (`lv_indev_get_act()` is NULL then), and upstream's own line gives it
+back when the keys had reached the switch before (its `key_focus`). A click leaves
+no ring, as on every other card; the keys keep theirs.
+
 Taking upstream's line back compiles: the switch is grey whatever the setting, red
 in the bar when it is on, and a violet ring stays on it over the stream.
 

@@ -764,10 +764,10 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
     streaming_refresh_stats();
 }
 
-/* A focus on one of the two while the menu is closed: no keypad ring. The why is in the
- * header. */
+/* A focus on one of the two while the menu is closed, or one that no input made: no keypad
+ * ring. Upstream gives it back to a switch the keys had reached. The why is in the header. */
 static void stats_button_focused(lv_event_t *event) {
-    if (!streaming_overlay_shown()) {
+    if (!streaming_overlay_shown() || lv_indev_get_act() == NULL) {
         lv_obj_clear_state(lv_event_get_current_target(event), LV_STATE_FOCUS_KEY);
     }
 }
