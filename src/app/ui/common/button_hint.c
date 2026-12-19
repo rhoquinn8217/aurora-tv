@@ -176,9 +176,10 @@ static void draw_ps_symbol(lv_draw_ctx_t *ctx, const lv_area_t *area, ui_button_
         }
         default: { /* triangle */
             /* The apex on the middle: one corner on an even cap; on an odd one a pixel wide, the
-             * fourth point, which an even cap leaves out. */
+             * fourth point, which an even cap leaves out. Its height stays upstream's: the
+             * triangle sits a little high, which puts its weight on the middle. */
             lv_coord_t w = (lv_coord_t) (r + r / 6), in = stroke;
-            lv_coord_t top = (lv_coord_t) (cy - r + e), bottom = (lv_coord_t) (cy + r * 3 / 4 + 1);
+            lv_coord_t top = (lv_coord_t) (cy - r), bottom = (lv_coord_t) (cy + r * 3 / 4);
             lv_coord_t left = (lv_coord_t) (cx - w + e), right = (lv_coord_t) (cx + w + 1);
             uint16_t points = (uint16_t) (e ? 3 : 4);
             lv_point_t outer[4] = {{(lv_coord_t) (cx + 1), top}, {right, bottom}, {left, bottom}, {cx, top}};
