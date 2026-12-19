@@ -699,47 +699,55 @@ need "the keyboard's place is built" \
 need "the marks are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_marks.c"
 
-# --- Upstream's button caps as a PlayStation pad's own buttons (rhoquinn8217, 2026-12-13) ---
-# With a DualSense, an Edge or a DS4 in hand, src/app/ui/common/pad_hint.c shows that pad's
-# own symbols, in this fork's colours, in upstream's caps. Since its v1.6.0 upstream's cap
-# is one object that draws itself, as an Xbox pad's or as a PlayStation pad's by its
-# "Controller layout" setting: ours draws BEFORE it and ends the event, so upstream's never
-# paints under ours, and with no PlayStation pad in hand and no keyboard in use upstream's
-# draws as its setting says. TWO lines in upstream's file: the cap handed over once it has
-# its size (ours reads its width), and upstream's own words (button_hint_name) told that a
-# PlayStation pad is in hand. Losing either compiles: the caps are upstream's drawing
-# whatever is in hand, or its words name an Xbox pad's buttons beside a PlayStation pad's.
+# --- "Controller layout": Auto, the default, beside upstream's Xbox and PlayStation (rhoquinn8217, 2026-12-19) ---
+# "I think we should keep gui's PS symbols but ... I want the user to be able to select which
+# they want to stay permanently but I also want to add an auto option that functions the way
+# we do in on our now with the symbols changing based on what devices input was read last",
+# then "controller layout should be set to auto by default". Auto is this fork's third value
+# of upstream's setting: upstream's PlayStation symbols with a DualSense, an Edge or a DS4 in
+# hand, its letters with any other pad, and a keyboard's keys (src/app/ui/common/pad_hint.c)
+# with a keyboard in use. Xbox and PlayStation stay as chosen. Losing the default compiles,
+# and the caps are an Xbox pad's whatever is in hand.
+need "Controller layout has an Auto" \
+     src/app/app_settings.h "^#define CONTROLLER_GLYPHS_AUTO 2"
+need "... which is its default" \
+     src/app/app_settings.c "config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;"
+need "... first in upstream's list, and the list's fallback" \
+     src/app/ui/settings/panes/basic.pane.c '{"Auto", CONTROLLER_GLYPHS_AUTO, true},'
+need "... and only on Auto does what is in use decide" \
+     src/app/ui/common/pad_hint.c "app_configuration->controller_glyphs != CONTROLLER_GLYPHS_AUTO"
+# Since its v1.6.0 upstream's cap is one object that draws itself, as an Xbox pad's or with
+# its PlayStation symbols. TWO lines in upstream's file: the cap handed over once it has its
+# size (ours reads its width), and its playstation() asking ours first, so that on Auto it
+# draws and names a PlayStation pad's buttons while one is in hand. Losing either compiles:
+# the caps never become a keyboard's, or they stay an Xbox pad's beside a PlayStation pad.
 need "upstream's button caps are handed to ours" \
      src/app/ui/common/button_hint.c "pad_hint_cap_made(cap, button);"
 in_order "... once each has its size" \
      src/app/ui/common/button_hint.c "lv_obj_t *button_hint_cap" \
      "lv_obj_set_size(cap, cap_width(font, button, size), size);" "pad_hint_cap_made(cap, button);"
-need "... ours draws before upstream's own drawing" \
+need "... ours draws a keyboard's key before upstream's own drawing" \
      src/app/ui/common/pad_hint.c "lv_obj_add_event_cb(cap, cap_draw, (lv_event_code_t) (LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS), hint);"
 need "... and ends the event there, so upstream's never paints under it" \
      src/app/ui/common/pad_hint.c "lv_event_stop_processing(event);"
-need "upstream's words name a PlayStation pad's buttons while one is in hand, whatever its setting" \
+need "on Auto upstream draws and names a PlayStation pad's buttons while one is in hand" \
      src/app/ui/common/button_hint.c "if (pad_hint_playstation()) { return true; }"
-# ⓘ These four read UPSTREAM'S file: the cap's look, which pad_hint.c repeats for the caps
+# ⓘ These three read UPSTREAM'S file: the cap's look, which pad_hint.c repeats for the keys
 # it draws in upstream's place. One that fails after a merge means upstream changed that
 # value, and the copy in pad_hint.c is changed to match.
-need "upstream's cap is the dark the copy has" \
-     src/app/ui/common/button_hint.c "^#define CAP_BG 0x1C1F26"
-need "... its LB and RB pill the grey" \
+need "upstream's LB and RB pill is the grey the copy has" \
      src/app/ui/common/button_hint.c "^#define BUMPER_BG 0x2A2E37"
 need "... its ring as wide" \
      src/app/ui/common/button_hint.c "rect.border_width = LV_DPX(2);"
 need "... and its pill as round" \
      src/app/ui/common/button_hint.c "rect.radius = LV_DPX(6);"
-need "... and the copy of the dark is the same" \
-     src/app/ui/common/pad_hint.c "^#define CAP_BG 0x1C1F26"
-need "... of the grey" \
+need "... and the copy of the grey is the same" \
      src/app/ui/common/pad_hint.c "^#define KEY_BG 0x2A2E37"
 need "... of the ring" \
      src/app/ui/common/pad_hint.c "^#define CAP_RING LV_DPX(2)"
 need "... and of the pill's corners" \
      src/app/ui/common/pad_hint.c "^#define KEY_ROUND LV_DPX(6)"
-need "the caps' PlayStation symbols are built" \
+need "the hints' code is built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
 
 # --- A keyboard's keys in upstream's caps, and a hint a pointer can click (rhoquinn8217, 2026-12-16) ---
@@ -809,8 +817,8 @@ need "... and of Y" \
      src/app/ui/common/pad_marks.c "^#define COLOR_Y 0xF2C318"
 need "the lists draw a face button in its own colour" \
      src/app/ui/streaming/lock_numpad.c "pad_mark_color(mark, family, NUMPAD_MARK)"
-need "... and upstream's caps take a PlayStation pad's four from the same place" \
-     src/app/ui/common/pad_hint.c "hint->ring = pad_mark_color(mark, PAD_FAMILY_PLAYSTATION"
+# ⓘ Upstream's caps took a PlayStation pad's four from the same place from 2026-12-13 until
+# 2026-12-19, when its own PlayStation symbols replaced them ("Controller layout", Auto).
 
 # --- A focused button's ring stays violet (rhoquinn8217, 2026-12-14) ---
 # Upstream v1.4.0 gave a focused button the ring of its focus colour, which is blue.

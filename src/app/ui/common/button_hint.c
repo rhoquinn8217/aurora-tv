@@ -31,7 +31,7 @@ static const face_t ps_faces[] = {
 };
 
 static bool playstation(void) {
-    if (pad_hint_playstation()) { return true; }   /* This fork: a PlayStation pad in hand is named as one, whatever the setting; see pad_hint.h. */
+    if (pad_hint_playstation()) { return true; }   /* This fork: on Auto, a PlayStation pad in hand is drawn and named as one; see pad_hint.h. */
     return app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_PLAYSTATION;
 }
 

@@ -777,12 +777,27 @@ the two rules after it.
 
 **Where:** `src/app/ui/common/button_hint.c`, `button_hint_bar_add()`, one line once a
 hint has its words (the line in `button_hint_cap()` was there already); the rest in
-`src/app/ui/common/pad_hint.c`, and two calls in `src/app/input/bridge_keyboard.c`.
+`src/app/ui/common/pad_hint.c`, and two calls in `src/app/input/bridge_keyboard.c`. The
+setting's Auto: `src/app/app_settings.h` and `.c` (its value and default) and
+`src/app/ui/settings/panes/basic.pane.c` (first in upstream's list).
 
 Since v1.4.0 upstream draws a hint for each button a screen answers to, an Xbox pad's
 letter in a cap with the words beside it, in a bar at the foot of the stream menu, the
 Shortcuts page, Settings and the game grid, and a cap on two of the menu's cards. This
 fork shows a PlayStation pad's symbols in those caps while one is in hand.
+
+rhoquinn8217, 2026-12-19, shown upstream's two looks and this fork's coloured shapes side
+by side: "I think we should keep gui's PS symbols but it also looks like the symbols are
+manually set and don't change. If that is the case, I want the user to be able to select
+which they want to stay permanently but I also want to add an auto option that functions
+the way we do in on our now with the symbols changing based on what devices input was
+read last.", then "controller layout should be set to auto by default". So upstream's
+"Controller layout" (the Stream pane) has a third value, **Auto**, this fork's default
+and first in its list: upstream's own PlayStation symbols with a DualSense, an Edge or a
+DS4 in hand, upstream's letters with any other pad, and a keyboard's keys (below) with a
+keyboard in use, whichever was used last. **Xbox** and **PlayStation** stay as chosen,
+whatever is in use, keyboard included. This fork's own coloured shapes in the caps, from
+2026-12-13, are gone; the shapes stay in this fork's own lists (`pad_marks.h`).
 
 rhoquinn8217, 2026-12-16: "We have a key for xbox and PS controllers. I want another key
 for when keyboard is being used." So while a keyboard is what is in use, each cap shows
@@ -810,23 +825,26 @@ keyboard's caps stay.
 The same day: "When the shortcuts or stats button is in focus, the L1 and R1 key on the
 button fades into the brightened button color. Might need to give the L1 and R1 an
 outline." Upstream's LB and RB pill is grey (`BUMPER_BG` in `button_hint.c`) on a
-focused card that is nearly the same grey. So the pill has a white outline, as wide as
-the PlayStation shoulder's, which had one already, and so has every keyboard key
-(`pad_hint.c`). No line of upstream's for it.
+focused card that is nearly the same grey. So the pill has a white outline, in either
+of upstream's looks, and so has every keyboard key (`pad_hint.c`). No line of
+upstream's for it.
 
 Since v1.6.0 upstream's cap is one object that draws itself, an Xbox pad's or a
 PlayStation pad's by its "Controller layout" setting (the Stream pane), and its file
 was rewritten. Three lines of ours are in it: the cap handed over once it has its size
 (`button_hint_cap()`), the hint handed over once it has its words
-(`button_hint_bar_add()`), and upstream's own words told that a PlayStation pad is in
-hand (`playstation()`, which `button_hint_name()` asks, so "Cross" stands beside a
-Cross). Ours no longer dresses upstream's label. It draws the cap BEFORE upstream's
-own drawing and ends the event there (`LV_EVENT_PREPROCESS`,
-`lv_event_stop_processing()`); with no PlayStation pad in hand and no keyboard in use
-it does nothing, and upstream's draws as its setting says. The LB and RB outline is
-drawn over upstream's pill once that is drawn (`LV_EVENT_DRAW_POST`). The cap's dark,
-its pill's grey, its ring's width and its pill's corners are copied from upstream's
-file, and the merge guard reads both.
+(`button_hint_bar_add()`), and upstream's `playstation()` asking ours first
+(`pad_hint_playstation()`), so that on Auto upstream draws its PlayStation symbols, and
+its own words name them (`button_hint_name()` asks the same, so "Cross" stands beside a
+Cross), while a PlayStation pad is in hand. Ours no longer dresses upstream's label.
+With a keyboard in use it draws the key's pill BEFORE upstream's own drawing and ends
+the event there (`LV_EVENT_PREPROCESS`, `lv_event_stop_processing()`); otherwise it
+does nothing and upstream's draws. When Auto changes what the caps show, each cap's card
+is drawn again: every cap upstream draws is made by `button_hint_cap()`, and upstream
+sizes a cap for the wider of its two names. The LB and RB outline is drawn over
+upstream's pill once that is drawn
+(`LV_EVENT_DRAW_POST`). The pill's grey, its ring's width and its pill's corners are
+copied from upstream's file, and the merge guard reads both.
 
 Upstream's Start cap, which only its keyboard's "Enter" hint uses, stays upstream's in
 every look. A click on a hint of the on-screen keyboard's own does not press the

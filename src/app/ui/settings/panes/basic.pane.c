@@ -73,7 +73,8 @@ const lv_fragment_class_t settings_pane_basic_cls = {
  * label needs no translation. The grid is rebuilt when Settings closes. */
 /* Product names: not translated. */
 static const pref_dropdown_int_entry_t controller_glyph_entries[] = {
-    {"Xbox", CONTROLLER_GLYPHS_XBOX, true},
+    {"Auto", CONTROLLER_GLYPHS_AUTO, true},   /* This fork: first, and the default; see ui/common/pad_hint.h. */
+    {"Xbox", CONTROLLER_GLYPHS_XBOX, false},
     {"PlayStation", CONTROLLER_GLYPHS_PLAYSTATION, false},
 };
 

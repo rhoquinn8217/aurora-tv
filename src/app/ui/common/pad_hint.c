@@ -1,5 +1,6 @@
-/* Upstream's button caps as the buttons of the controller in hand or a keyboard's keys,
- * and a hint that does what it says when a pointer clicks it. The why is in the header. */
+/* Upstream's button caps as the buttons of what was used last, a pad's or a keyboard's
+ * keys, and a hint that does what it says when a pointer clicks it. The why is in the
+ * header. */
 
 #include "pad_hint.h"
 
@@ -12,14 +13,10 @@
 #include "pad_marks.h"
 #include "ui/streaming/keyboard_tabs.h"
 
-/* ⓘ The colours of the four shapes are pad_marks.c's (pad_mark_color), which this fork's
- * lists draw the same buttons in. */
-
-/* Upstream's own cap, which its button_hint.c keeps to itself: a face button's round
- * cap (CAP_BG there) and its ring (two dpx), and the pill of LB, RB and Start
- * (BUMPER_BG, six dpx of corner). ⚠️ Copied, so tests/merge-guard.sh has a rule for
- * each: the day upstream changes one, the guard says so, and it is changed here. */
-#define CAP_BG 0x1C1F26
+/* Upstream's own cap, which its button_hint.c keeps to itself: a face button's ring (two
+ * dpx), and the pill of LB, RB and Start (BUMPER_BG, six dpx of corner). ⚠️ Copied, so
+ * tests/merge-guard.sh has a rule for each: the day upstream changes one, the guard says
+ * so, and it is changed here. */
 #define CAP_RING LV_DPX(2)
 #define KEY_BG 0x2A2E37
 #define KEY_ROUND LV_DPX(6)
@@ -31,30 +28,22 @@
 /* How often the caps on screen ask whose buttons to show. */
 #define HINT_PERIOD_MS 250
 
-/* What a cap shows. */
+/* What the caps show. Upstream draws the first two itself (button_hint.c, cap_draw), and
+ * which of its two it draws is pad_hint_playstation()'s answer or else its setting's. */
 typedef enum {
-    LOOK_UPSTREAM = 0,  /* upstream's own drawing: its letters, or the symbols of its setting */
-    LOOK_PLAYSTATION,   /* a PlayStation pad's shapes */
-    LOOK_KEYBOARD,      /* a keyboard's key */
+    LOOK_UPSTREAM = 0,  /* upstream's drawing as its setting says: an Xbox pad's letters, or its PlayStation symbols */
+    LOOK_PLAYSTATION,   /* upstream's drawing of its PlayStation symbols, for a PlayStation pad in hand */
+    LOOK_KEYBOARD,      /* a keyboard's key, drawn here */
 } hint_look_t;
 
 typedef struct hint_t {
     struct hint_t *next;
     lv_obj_t *cap;
-    lv_obj_t *mark;      /* ours inside the cap; NULL while the cap is upstream's own */
+    lv_obj_t *mark;      /* the key's name inside the cap; NULL while upstream draws the cap */
     ui_button_t button;  /* the one the hint asks for, before "Swap ABXY" */
-    hint_look_t look;
-    lv_color_t ring;     /* a PlayStation face cap's ring: its shape's colour */
+    hint_look_t look;    /* LOOK_KEYBOARD, or LOOK_UPSTREAM while upstream draws it */
     lv_coord_t width;    /* upstream's own width for the cap, to give back */
 } hint_t;
-
-/* A face button by where it sits (upstream's A is the one at the foot). */
-static const pad_mark_t k_faces[] = {
-        [UI_BUTTON_A] = PAD_MARK_SOUTH,
-        [UI_BUTTON_B] = PAD_MARK_EAST,
-        [UI_BUTTON_X] = PAD_MARK_WEST,
-        [UI_BUTTON_Y] = PAD_MARK_NORTH,
-};
 
 /* The keyboard's key the interface reads as each button, by what the hint asks for:
  * Enter, Esc, Delete, Backspace, Home and End are A, B, X, Y, LB and RB to it
@@ -76,9 +65,8 @@ static const hint_key_t k_keys[] = {
 
 static hint_t *s_hints = NULL;
 static lv_timer_t *s_timer = NULL;
-/* What every cap on screen shows now, and whether "Swap ABXY" was on when it was drawn. */
+/* What every cap on screen shows now. */
 static hint_look_t s_look = LOOK_UPSTREAM;
-static bool s_swap = false;
 static bool s_watching = false;
 /* 1 while a keyboard is what is in use: a key only a keyboard has sets it, and so does
  * every key the keyboard grab hands the interface (pad_hint_keyboard_used); a pad's
@@ -89,47 +77,22 @@ static bool playstation_in_hand(void) {
     return pad_family_present() && pad_family_current() == PAD_FAMILY_PLAYSTATION;
 }
 
+/* "Controller layout" first: Xbox and PlayStation stay as chosen whatever is in use, and
+ * Auto, the default, is what was used last (the header). */
 static hint_look_t look_wanted(void) {
+    if (app_configuration != NULL && app_configuration->controller_glyphs != CONTROLLER_GLYPHS_AUTO) {
+        return LOOK_UPSTREAM;
+    }
     if (SDL_AtomicGet(&s_keyboard) != 0) {
         return LOOK_KEYBOARD;
     }
     return playstation_in_hand() ? LOOK_PLAYSTATION : LOOK_UPSTREAM;
 }
 
-static bool swap_wanted(void) {
-    return app_configuration != NULL && app_configuration->swap_abxy;
-}
-
-static bool is_face(ui_button_t button) {
-    return button <= UI_BUTTON_Y;
-}
-
-/* A button with a mark and a key here. One upstream adds later (Start, since its 1.6.0)
- * keeps upstream's own cap in every look, its word the pad's through
- * pad_hint_playstation(). */
+/* A button with a key here. One upstream adds later (Start, since its 1.6.0) keeps
+ * upstream's own cap in every look, its word the pad's through pad_hint_playstation(). */
 static bool is_ours(ui_button_t button) {
     return button <= UI_BUTTON_RB;
-}
-
-/* The button at the place that does what the hint asks for: "Swap ABXY" puts B where A
- * was, and so on (upstream's physical_button()). It swaps a pad's buttons
- * (platform/sdl/navkey_sdl.c) and never a keyboard's keys, so Enter stays Enter. */
-static ui_button_t shown_button(ui_button_t asked) {
-    if (!swap_wanted()) {
-        return asked;
-    }
-    switch (asked) {
-        case UI_BUTTON_A:
-            return UI_BUTTON_B;
-        case UI_BUTTON_B:
-            return UI_BUTTON_A;
-        case UI_BUTTON_X:
-            return UI_BUTTON_Y;
-        case UI_BUTTON_Y:
-            return UI_BUTTON_X;
-        default:
-            return asked;
-    }
 }
 
 /* The cap as upstream made it, whatever it shows now. */
@@ -144,30 +107,6 @@ static void hint_upstream(hint_t *hint) {
     lv_obj_set_style_pad_hor(hint->cap, 0, 0);
     lv_obj_set_width(hint->cap, hint->width);
     hint->look = LOOK_UPSTREAM;
-}
-
-static void hint_playstation(hint_t *hint) {
-    lv_obj_t *cap = hint->cap;
-    /* Upstream gives a cap its height as a number: the small type's line and a little. */
-    const lv_coord_t size = lv_obj_get_style_height(cap, LV_PART_MAIN);
-    if (is_face(hint->button)) {
-        const pad_mark_t mark = k_faces[shown_button(hint->button)];
-        hint->ring = pad_mark_color(mark, PAD_FAMILY_PLAYSTATION, lv_color_white());
-        /* The shape where and as large as in a mark whose own circle, at nine tenths of
-         * its height, would lie along the middle of the cap's ring; and in strokes as
-         * wide as that ring, so the shape and its ring read as one mark. */
-        const lv_coord_t height = (lv_coord_t) ((size - CAP_RING) * 10 / 9);
-        hint->mark = pad_mark_create_bare(cap, mark, PAD_FAMILY_PLAYSTATION, height, hint->ring,
-                                          LV_MAX(2, CAP_RING));
-    } else {
-        /* The shoulder button's own outline in place of upstream's pill, and the cap as
-         * wide as it. */
-        lv_obj_set_width(cap, LV_SIZE_CONTENT);
-        hint->mark = pad_mark_create_bare(cap, hint->button == UI_BUTTON_LB ? PAD_MARK_L1 : PAD_MARK_R1,
-                                          PAD_FAMILY_PLAYSTATION, size, lv_color_white(), SHOULDER_STROKE);
-    }
-    lv_obj_center(hint->mark);
-    hint->look = LOOK_PLAYSTATION;
 }
 
 /* The key's name in upstream's pill, white as upstream's LB and RB are, and with the
@@ -188,18 +127,14 @@ static void hint_keyboard(hint_t *hint) {
 
 static void hint_show(hint_t *hint, hint_look_t look) {
     hint_upstream(hint);
-    if (is_ours(hint->button)) {
-        if (look == LOOK_PLAYSTATION) {
-            hint_playstation(hint);
-        } else if (look == LOOK_KEYBOARD) {
-            hint_keyboard(hint);
-        }
+    if (look == LOOK_KEYBOARD && is_ours(hint->button)) {
+        hint_keyboard(hint);
     }
     /* ⚠️ The whole card is drawn again, not only the cap: anything of ours drawn with the
      * card beside the cap moves with the cap's width. While the Stats card had a check
      * left of its R1, a cap drawn again alone, "End" in place of R1, left the old check
      * behind, cut off where the wider cap began (the lab's picture, 2026-12-16). ⓘ And a
-     * cap left as upstream's is drawn again here too: its word is the pad's
+     * cap left as upstream's is drawn again here too: its symbols are the pad's
      * (pad_hint_playstation). */
     lv_obj_invalidate(lv_obj_get_parent(hint->cap));
 }
@@ -207,48 +142,38 @@ static void hint_show(hint_t *hint, hint_look_t look) {
 static void hints_tick(lv_timer_t *timer) {
     (void) timer;
     const hint_look_t look = look_wanted();
-    const bool swap = swap_wanted();
-    if (look == s_look && swap == s_swap) {
+    if (look == s_look) {
         return;
     }
     s_look = look;
-    s_swap = swap;
+    /* ⓘ Every cap upstream draws is one of these (button_hint_cap hands each over), and
+     * upstream sizes a cap for the wider of its two names, so drawing each again is all a
+     * change takes. */
     for (hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
         hint_show(hint, look);
     }
 }
 
-/* ⭐ OUR CAP IN PLACE OF UPSTREAM'S. Since its 1.6.0 upstream's cap is one object that
- * draws itself (button_hint.c, cap_draw). This runs BEFORE that handler, draws the cap
- * of the look in use and ends the event there, so upstream's never paints under ours;
- * with upstream's look in use it does nothing and upstream's draws. What stands in the
- * cap, the shape or the key's name, is an object of ours inside it (hint->mark) and
- * draws itself after. */
+/* ⭐ A KEYBOARD'S KEY IN PLACE OF UPSTREAM'S CAP. Since its 1.6.0 upstream's cap is one
+ * object that draws itself (button_hint.c, cap_draw), an Xbox pad's or its PlayStation
+ * symbols. This runs BEFORE that handler: with a keyboard in use it draws the key's pill
+ * and ends the event there, so upstream's never paints under it; otherwise it does
+ * nothing and upstream's draws. The key's name is an object of ours inside the cap
+ * (hint->mark) and draws itself after. */
 static void cap_draw(lv_event_t *event) {
     const hint_t *hint = lv_event_get_user_data(event);
-    if (hint->look == LOOK_UPSTREAM) {
+    if (hint->look != LOOK_KEYBOARD) {
         return;
     }
     lv_event_stop_processing(event);
-    if (hint->look == LOOK_PLAYSTATION && !is_face(hint->button)) {
-        /* A shoulder button's mark is its own outline. */
-        return;
-    }
     lv_draw_rect_dsc_t rect;
     lv_draw_rect_dsc_init(&rect);
     rect.bg_opa = LV_OPA_COVER;
     rect.border_opa = LV_OPA_COVER;
-    if (hint->look == LOOK_PLAYSTATION) {
-        rect.radius = LV_RADIUS_CIRCLE;
-        rect.bg_color = lv_color_hex(CAP_BG);
-        rect.border_width = CAP_RING;
-        rect.border_color = hint->ring;
-    } else {
-        rect.radius = KEY_ROUND;
-        rect.bg_color = lv_color_hex(KEY_BG);
-        rect.border_width = SHOULDER_STROKE;
-        rect.border_color = lv_color_white();
-    }
+    rect.radius = KEY_ROUND;
+    rect.bg_color = lv_color_hex(KEY_BG);
+    rect.border_width = SHOULDER_STROKE;
+    rect.border_color = lv_color_white();
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_target(event), &area);
     lv_draw_rect(lv_event_get_draw_ctx(event), &rect, &area);
@@ -258,12 +183,12 @@ static void cap_draw(lv_event_t *event) {
  * shortcuts or stats button is in focus, the L1 and R1 key on the button fades into
  * the brightened button color. Might need to give the L1 and R1 an outline."): the
  * pill's grey (button_hint.c, BUMPER_BG) is all but the grey of a focused card
- * (streaming.view.c, dock_card). White, and as wide as a PlayStation shoulder's
- * outline here, so the pad's look and upstream's read alike; the keyboard's keys have
- * it too (cap_draw). Drawn over upstream's pill once that is drawn, along its edge. */
+ * (streaming.view.c, dock_card). White, in an Xbox pad's look and in upstream's
+ * PlayStation symbols alike; the keyboard's keys have it too (cap_draw). Drawn over
+ * upstream's pill once that is drawn, along its edge. */
 static void cap_outline(lv_event_t *event) {
     const hint_t *hint = lv_event_get_user_data(event);
-    if (hint->look != LOOK_UPSTREAM || (hint->button != UI_BUTTON_LB && hint->button != UI_BUTTON_RB)) {
+    if (hint->look == LOOK_KEYBOARD || (hint->button != UI_BUTTON_LB && hint->button != UI_BUTTON_RB)) {
         return;
     }
     lv_draw_rect_dsc_t rect;

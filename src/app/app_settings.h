@@ -60,7 +60,10 @@ enum {
 /* Controller layout for the button icons in the UI (button_hint.c). */
 #define CONTROLLER_GLYPHS_XBOX 0
 #define CONTROLLER_GLYPHS_PLAYSTATION 1
-#define CONTROLLER_GLYPHS_COUNT 2
+/* This fork, and its default: the buttons of what was used last, a pad's or a keyboard's
+ * keys (ui/common/pad_hint.h). Xbox and PlayStation stay as chosen. */
+#define CONTROLLER_GLYPHS_AUTO 2
+#define CONTROLLER_GLYPHS_COUNT 3
 
 /* Picture calibration offsets (ProsperoLight's ranges). webOS rooted only: applied to the
  * TV's own picture settings for the stream and restored afterwards. 0 = the TV's picture. */

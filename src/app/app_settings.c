@@ -206,7 +206,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
 
     config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
     config->keyboard_layout = KEYBOARD_LAYOUT_US;
-    config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+    config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;   /* This fork: Auto by default; see ui/common/pad_hint.h. */
     config->picture_brightness = 0;
     config->picture_contrast = 0;
     config->picture_saturation = 0;
@@ -658,7 +658,7 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
     } else if (INI_NAME_MATCH("controller_glyphs")) {
         set_int(&config->controller_glyphs, value);
         if (config->controller_glyphs < 0 || config->controller_glyphs >= CONTROLLER_GLYPHS_COUNT) {
-            config->controller_glyphs = CONTROLLER_GLYPHS_XBOX;
+            config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;   /* This fork: the default. */
         }
     } else if (INI_NAME_MATCH("picture_brightness")) {
         set_picture_offset(&config->picture_brightness, value, PICTURE_BRIGHTNESS_LIMIT);
