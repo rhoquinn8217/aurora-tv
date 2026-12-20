@@ -8,6 +8,9 @@
 #include "app.h"
 #include "logging.h"
 #include "util/i18n.h"
+#include "util/bus.h"
+#include "util/user_event.h"
+#include "ui/ui_input.h"
 #include "util/font.h"   /* app_fonts_t, which the theme's header names */
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -509,10 +512,24 @@ static void menu_key(lv_event_t *event) {
 /* ⭐ A HIDDEN CARD DOES NOTHING (rhoquinn8217, 2026-12-13: "do nothing while hidden").
  * Upstream's menu clicks its Keyboard card on Y and its Mouse card on X, hidden or not,
  * and a click is all either card is. So a click on one that is hidden is stopped
- * before any other handler sees it, upstream's own among them. */
+ * before any other handler sees it, upstream's own among them.
+ * ⭐ BUT X FROM A PAD OPENS THE ON-SCREEN KEYBOARD (rhoquinn8217, 2026-12-20: "if square
+ * is not used, I want square to open the aurora-tv on screen keyboard which is consistent
+ * with our Desktop Mode"; and of the keyboard's own keys: "It doesn't make sense for a
+ * keyboard to open an on screen keyboard when it's already a accessible keyboard").
+ * With its Mouse card hidden, X reaches that card only as upstream's quick key: a pad's
+ * X (Square; it moves with Swap ABXY like every key of the menu) or the keyboard's
+ * Delete. Only the pad's opens the keyboard, by the event the remote's blue key sends.
+ * Y and Backspace still do nothing. */
 static void hidden_card_clicked(lv_event_t *event) {
-    if (lv_obj_has_flag(lv_event_get_current_target(event), LV_OBJ_FLAG_HIDDEN)) {
-        lv_event_stop_processing(event);
+    lv_obj_t *card = lv_event_get_current_target(event);
+    if (!lv_obj_has_flag(card, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    lv_event_stop_processing(event);
+    if (s_controller != NULL && card == s_controller->vmouse_btn &&
+        app_ui_get_input_mode(&s_controller->global->ui.input) == UI_INPUT_MODE_GAMEPAD) {
+        bus_pushevent(USER_OPEN_SOFT_KEYBOARD, NULL, NULL);
     }
 }
 
