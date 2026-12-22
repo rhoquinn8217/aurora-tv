@@ -107,3 +107,20 @@ void bt_pairing_search(bool on);
 
 /* Pair a device from the `found` list, by its address. */
 void bt_pairing_pair(const char *addr);
+
+/* ⭐⭐ webOS 26 AND LATER: THE TV'S OWN BLUETOOTH PAGE, NOT THIS ONE'S CALLS
+ * (rhoquinn8217, 2026-12-22: "it looks like any BT related functions don't work,
+ * including getting BT devices a possible pairing and forgetting"). webOS 26
+ * refuses Aurora every call above: the list, the search and both subscriptions
+ * ("Denied method call", every time, on the C5's 11.2.0), and pairing, forgetting
+ * and disconnecting are in a group its public apps are not given. webOS 26 is
+ * version 11, and 11 or later is taken as the same: LG's guide makes the same
+ * permissions mandatory from webOS 27. A version that could not be read is 0 or
+ * less, and keeps the page as before.
+ * `bt_pairing_tv_page_only`: true on webOS 26 and later.
+ * `bt_pairing_open_tv_page`: the Settings app's Bluetooth page opened over
+ * Aurora; true when the TV said it launched. The call and its answer go to
+ * bt-pairing.log. When: on the UI thread; it waits for the TV's answer, never
+ * for longer than five seconds. */
+bool bt_pairing_tv_page_only(void);
+bool bt_pairing_open_tv_page(void);

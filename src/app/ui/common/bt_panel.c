@@ -106,6 +106,16 @@ static void btp_close_cb(lv_event_t *e) {
     bt_panel_close();
 }
 
+/* ⭐ webOS 26's one pill: the TV's own Bluetooth page, and this page closes
+ * behind it, so Back there lands where the page was opened from. A launch the
+ * TV refuses leaves the page as it was: bt-pairing.log has the answer. */
+static void btp_tv_page_cb(lv_event_t *e) {
+    LV_UNUSED(e);
+    if (bt_pairing_open_tv_page()) {
+        bt_panel_close();
+    }
+}
+
 /* ⭐ A CLICK OUTSIDE THE PANEL CLOSES IT (rhoquinn8217, 2026-10-29: "When
  * clicking outside of the panel, the panel should close like the USB Bridge
  * panel"), as its X does: over a stream the overlay stays. Only a click on the
@@ -594,6 +604,30 @@ void bt_panel_open(bool over_stream) {
     s_close = menu_page_title(page, locstr("Bluetooth Devices"));
     lv_obj_add_event_cb(s_close, btp_close_cb, LV_EVENT_CLICKED, NULL);
     btp_keys(s_close);
+
+    /* ⭐⭐ webOS 26 AND LATER: THE TITLE, ONE PILL TO THE TV'S OWN PAGE, AND THE
+     * HINTS (rhoquinn8217, 2026-12-22, of two pictures: "Lets do B"). webOS 26
+     * refuses every call the rest of this page makes (bt_pairing.h), so its count,
+     * list, search, automatic pairing and Forget all would stand there doing
+     * nothing. The pill is the width of the row, at the page's foot where the
+     * pills always are: an empty object takes the room the list would. */
+    if (bt_pairing_tv_page_only()) {
+        lv_obj_t *room = lv_obj_create(page);
+        lv_obj_remove_style_all(room);
+        lv_obj_set_width(room, LV_PCT(100));
+        lv_obj_set_flex_grow(room, 1);
+        lv_obj_clear_flag(room, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *tv_page = menu_page_pill(menu_page_pill_row(page), locstr("Pair in TV settings"), MENU_PAGE_GREY);
+        lv_obj_add_event_cb(tv_page, btp_tv_page_cb, LV_EVENT_CLICKED, NULL);
+        btp_keys(tv_page);
+        menu_page_hints(page);
+        if (over_stream) {
+            bridge_overlay_menu_aside(true);
+        }
+        app_input_push_modal_group(&global->ui.input, s_group);
+        lv_group_focus_obj(tv_page);
+        return;
+    }
 
     s_count = btp_text(page, "", MENU_PAGE_SUB, small, false);
 
