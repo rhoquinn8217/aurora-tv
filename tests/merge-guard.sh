@@ -1054,6 +1054,17 @@ in_order "... and so does closing it under a window it opened (2026-10-22)" \
      src/app/ui/launcher/server.popup.c "static void server_popup_deleted" \
      "|| input->app_group == popup->group) {" "launcher_restore_nav_focus(popup->launcher);"
 
+# --- Select server: Down and closing with Close focused (rhoquinn8217, 2026-12-21) ---
+# ⓘ Two fixes of ours inside upstream's server.popup.c; both bugs are in
+# upstream's v1.6.0. Taking upstream's back compiles, and: Down from the first
+# row jumps to Close, so with more than four servers the second row is out of
+# reach by Down; and closing the window with Close focused crashes the app on
+# the B4 (Close reads labels lv_msgbox_create_i18n has already freed).
+need "Down in Select server is decided before the grid moves" \
+     src/app/ui/launcher/server.popup.c "server_popup_grid_down_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, popup);"
+need "Select server's group goes while its window is still whole" \
+     src/app/ui/launcher/server.popup.c "server_popup_deleted, LV_EVENT_DELETE | LV_EVENT_PREPROCESS, popup);"
+
 # --- the running badge (rhoquinn8217, 2026-10-20) ---
 # ⓘ A line of ours in upstream's launcher. Taking upstream's back compiles, and
 # the running app's badge is the large purple circle in the middle of the tile

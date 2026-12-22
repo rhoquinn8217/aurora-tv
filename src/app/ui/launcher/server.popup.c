@@ -323,8 +323,40 @@ static void server_popup_focus_close_btn(server_popup_t *popup) {
 }
 
 /*
+ * ⭐ DOWN FROM THE CARDS IS DECIDED HERE, BEFORE THE GRID MOVES (rhoquinn8217, 2026-12-21,
+ * with more than four servers: "you can navigate left right and up but down does not work").
+ * LVGL calls the grid's own callbacks even after the grid has moved its focus, so Down
+ * handled in server_popup_key_cb went to Close every time and the second row was out of
+ * reach. A card below: the grid moves there itself. A shorter row below: its last card.
+ * The last row: Close.
+ */
+static void server_popup_grid_down_cb(lv_event_t *e) {
+    if (lv_event_get_key(e) != LV_KEY_DOWN) {
+        return;
+    }
+    server_popup_t *popup = lv_event_get_user_data(e);
+    if (popup == NULL || popup->grid == NULL || lv_event_get_target(e) != popup->grid || popup->col_count < 1) {
+        return;
+    }
+    int focused = lv_gridview_get_focused_index(popup->grid);
+    if (focused < 0) {
+        return;
+    }
+    if (focused / popup->col_count < (popup->entry_count - 1) / popup->col_count) {
+        if (focused + popup->col_count >= popup->entry_count) {
+            server_grid_focus_with_key(popup->grid, popup->entry_count - 1);
+            lv_event_stop_processing(e);
+        }
+        return;
+    }
+    server_popup_focus_close_btn(popup);
+    lv_event_stop_processing(e);
+}
+
+/*
  * The popup owns its navigation (the theme's msgbox handlers are off via USER_4):
- * Down past the last card reaches Close, Up from Close returns to the cards, Back closes.
+ * Down past the last card reaches Close (server_popup_grid_down_cb), Up from Close returns
+ * to the cards, Back closes.
  * The grid runs with key focus clamp off, so a key it cannot move on reaches us.
  */
 static void server_popup_key_cb(lv_event_t *e) {
@@ -336,11 +368,6 @@ static void server_popup_key_cb(lv_event_t *e) {
     switch (lv_event_get_key(e)) {
         case LV_KEY_ESC:
             server_popup_close(popup);
-            break;
-        case LV_KEY_DOWN:
-            if (popup->grid != NULL && target == popup->grid) {
-                server_popup_focus_close_btn(popup);
-            }
             break;
         case LV_KEY_UP:
             if (popup->grid != NULL && target == lv_msgbox_get_btns(popup->msgbox)) {
@@ -433,7 +460,12 @@ void server_popup_open(launcher_fragment_t *controller) {
     popup->msgbox = msgbox;
     lv_obj_set_user_data(msgbox, popup);
     lv_obj_add_flag(msgbox, LV_OBJ_FLAG_USER_4);
-    lv_obj_add_event_cb(msgbox, server_popup_deleted, LV_EVENT_DELETE, popup);
+    /* ⭐ PREPROCESS: THE GROUP GOES WHILE THE WINDOW IS STILL WHOLE (2026-12-21). The DELETE
+     * handler lv_msgbox_create_i18n added frees Close's labels, and it ran before this one.
+     * Closing with Close focused (Down reaches it), lv_group_del then defocused Close, which
+     * read its freed labels: SIGSEGV in lv_btnmatrix_event on the B4 (rhoquinn8217: "the app
+     * may have crashed"). The C1 lived through it only by luck of its older C library. */
+    lv_obj_add_event_cb(msgbox, server_popup_deleted, LV_EVENT_DELETE | LV_EVENT_PREPROCESS, popup);
     lv_obj_add_event_cb(msgbox, server_popup_msgbox_cb, LV_EVENT_VALUE_CHANGED, popup);
     lv_obj_add_event_cb(msgbox, server_popup_key_cb, LV_EVENT_KEY, popup);
     /* Fit the cards: the theme's 40-60% msgbox width is meant for text dialogs. */
@@ -478,6 +510,7 @@ void server_popup_open(launcher_fragment_t *controller) {
         lv_obj_add_event_cb(grid, server_popup_item_click, LV_EVENT_SHORT_CLICKED, popup);
         lv_obj_add_event_cb(grid, server_popup_item_longpress, LV_EVENT_LONG_PRESSED, popup);
         lv_obj_add_event_cb(grid, server_popup_grid_focus_enter, LV_EVENT_FOCUSED, popup);
+        lv_obj_add_event_cb(grid, server_popup_grid_down_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, popup);
         lv_obj_add_event_cb(grid, server_popup_key_cb, LV_EVENT_KEY, popup);
         lv_obj_add_event_cb(grid, server_popup_cancel_cb, LV_EVENT_CANCEL, popup);
     }
