@@ -4,6 +4,7 @@
 
 #include "stream/input/session_pointer_gesture.h"
 #include "stream/input/window_select.h"   /* This fork: Desktop Mode's Window Select */
+#include "input/touchpad_pointer.h"       /* This fork: the TV cursor's warps behind a click */
 #include "stream/session.h"
 #include "stream/session_priv.h"
 
@@ -94,6 +95,11 @@ void stream_input_handle_mmotion(stream_input_t *input, const SDL_MouseMotionEve
     } else if (app_get_mouse_relative() && event->which != SDL_TOUCH_MOUSEID) {
         LiSendMouseMoveEvent((short) event->xrel, (short) event->yrel);
     } else {
+        /* This fork: a report of the TV cursor's warp that a click's point overtook is not
+         * sent behind it (input/touchpad_pointer.h). */
+        if (event->which != SDL_TOUCH_MOUSEID && touchpad_pointer_echo_overtaken(event->x, event->y)) {
+            return;
+        }
         LiSendMousePositionEvent((short) event->x, (short) event->y, (short) input->session->display_width,
                                  (short) input->session->display_height);
     }

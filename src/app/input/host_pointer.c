@@ -127,8 +127,8 @@ static stream_input_t *stream_takes_it(void) {
 }
 
 /* One button pressed or let go: Aurora's button under the cursor first, else
- * the host's. */
-static void button(bridge_t *b, int i, bool down) {
+ * the host's, told the cursor's point first (touchpad_pointer.h says why). */
+static void button(bridge_t *b, int i, bool down, stream_input_t *input) {
     static const int which[BUTTONS] = {BUTTON_LEFT, BUTTON_RIGHT, BUTTON_MIDDLE};
     const unsigned bit = 1u << (unsigned) i;
     if (touchpad_pointer_stream_host_press(&b->taken[i], i == 0, down)) {
@@ -136,6 +136,7 @@ static void button(bridge_t *b, int i, bool down) {
             ++s_taken;
         }
     } else {
+        touchpad_pointer_stream_host_point(input);
         LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, which[i]);
         if (down) {
             ++s_host;
@@ -164,7 +165,7 @@ static void hand_on(const message_t *m) {
             if (down && input == NULL) {
                 continue;
             }
-            button(b, i, down);
+            button(b, i, down, input);
         }
     }
     if (input != NULL && m->wheel != 0) {

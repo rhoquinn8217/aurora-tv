@@ -147,4 +147,20 @@ bool touchpad_pointer_stream_press(bool *taken, bool left_button, bool down);
 bool touchpad_pointer_stream_host(stream_input_t *input, int dx, int dy);
 bool touchpad_pointer_stream_host_press(bool *taken, bool left_button, bool down);
 
+/* ⭐ A CLICK OF DS5-USBIP'S WHERE THE CURSOR IS NOW, NOT WHERE IT WAS (rhoquinn8217,
+ * 2026-12-22: "as expected, yes fix the flaw before the release"). On webOS's own pointer
+ * the host hears the point only when SDL reports the warp, up to WARP_MIN_MS and then as
+ * long as webOS takes later, while a press or a release goes at once: on the C3 a press
+ * in the same message as the movement landed 2 to 18 px behind the cursor, at 500 to
+ * 1050 px a second (at rest, on it). So right before a press or a release goes to the
+ * host, `touchpad_pointer_stream_host_point` tells it the point the cursor is going to,
+ * as the warp's own report will (stream/input/session_mouse.c), while a warp of ours has
+ * the last word on where the pointer is: a mouse that moved since keeps its own point.
+ * ⛔ And the reports of the warps before that point, still on their way, would take the
+ * PC's pointer back while the button is held: `touchpad_pointer_echo_overtaken`, on
+ * their path, is true for one of those, and it is not sent. A report of the click's own
+ * point or a later one, a mouse's, or none for 250 ms, ends that. */
+void touchpad_pointer_stream_host_point(stream_input_t *input);
+bool touchpad_pointer_echo_overtaken(int x, int y);
+
 #endif

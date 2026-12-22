@@ -1087,6 +1087,13 @@ in_order "the touchpad's pointer goes before the interface's display" \
      src/app/ui/root.c "void app_ui_close" \
      "touchpad_pointer_ui_closing();" "app_ui_input_deinit(&ui->input);"
 
+# --- a click of DS5-USBIP's where the TV cursor is now (rhoquinn8217, 2026-12-22) ---
+# ⓘ A line of ours in upstream's session_mouse.c. Taking upstream's back compiles, and
+# a click while the cursor moves takes the PC's pointer back behind it while the button
+# is held (src/app/input/touchpad_pointer.h).
+need "a warp's report from before a click's point is not sent behind it" \
+     src/app/stream/input/session_mouse.c "touchpad_pointer_echo_overtaken(event->x, event->y)"
+
 # --- the stats' pin by keys (rhoquinn8217, 2026-10-20) ---
 # ⓘ No line of ours since upstream v1.3.3: its own overlay_key_cb takes Up from
 # the row to the pin and Down back (f1f93da6, a port of moonlight-tv#616), with
