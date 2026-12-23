@@ -323,10 +323,12 @@ static char pointer_size(const char **said) {
         jschema_info_init(&schema, jschema_all(), NULL, NULL);
         jdomparser_ref parser = jdomparser_create(&schema, 0);
         if (parser && jdomparser_feed(parser, reply, (int) strlen(reply)) && jdomparser_end(parser)) {
-            jvalue_ref settings = jobject_get(jdomparser_get_result(parser), J_CSTR_TO_BUF("settings"));
+            /* ⓘ The result is a reference of our own (pbnjson), let go of below. */
+            jvalue_ref root = jdomparser_get_result(parser);
+            jvalue_ref settings = jobject_get(root, J_CSTR_TO_BUF("settings"));
             jvalue_ref value = jis_object(settings) ? jobject_get(settings, J_CSTR_TO_BUF("pointerSize")) : NULL;
             if (value != NULL && jis_string(value)) {
-                raw_buffer buf = jstring_get(value);
+                raw_buffer buf = jstring_get_fast(value);   /* the value's own text: jstring_get() makes a copy to free */
                 if (buf.m_len == 5 && strncmp(buf.m_str, "small", 5) == 0) {
                     size = 'S';
                     *said = "small";
@@ -340,6 +342,7 @@ static char pointer_size(const char **said) {
                     *said = "a size this app does not know";
                 }
             }
+            j_release(&root);
         }
         if (parser) {
             jdomparser_release(&parser);
