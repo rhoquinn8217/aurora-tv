@@ -1571,6 +1571,22 @@ need "... the menu's height measured for the control port" \
 need "the pinned pill's hidden buttons are not Aurora's buttons over the stream" \
      src/app/ui/streaming/streaming.controller.c "lv_obj_has_flag(current_controller->stats_buttons, LV_OBJ_FLAG_HIDDEN)"
 
+# --- A click made while the app stalls is not lost (rhoquinn8217, 2026-12-22) ---
+# "Rolls those fixes in with the merge with 1.7.0." In files of ours. DS5-USBIP's pointer
+# messages wait in a queue between its connection and the app's loop
+# (src/app/input/host_pointer_queue.h). A full one joined a new message to its bridge's
+# newest, buttons and all: a press and its release came out as no click, and another
+# device's release could be dropped. Now room is made out of movement, and a message that
+# changes a button is never joined. ⭐ Its test needs no TV: tests/ctmbridge/run-tests.sh.
+need "the pointer's messages wait in the queue that keeps every click" \
+     src/app/input/host_pointer.c "const bool in = hpq_push(&s_queue, key, dx, dy, buttons, wheel);"
+need "... room made out of movement, never out of a message that changes a button" \
+     src/app/input/host_pointer_queue.h "if (older->edge) {"
+need "... and its test is there to run" \
+     tests/ctmbridge/test_host_pointer_queue.c "src/app/input/host_pointer_queue.h"
+need "... by a runner that needs only cc" \
+     tests/ctmbridge/run-tests.sh "for src in tests/ctmbridge/test_\*.c; do"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

@@ -12,31 +12,23 @@
 
 #include "app.h"
 #include "ctmbridge/ctm_bridge_glue.h"
+#include "host_pointer_queue.h"
 #include "stream/session.h"
 #include "touchpad_pointer.h"
 #include "tv_cursor.h"
 
-/* The messages, from the bridges' connection threads to the app's loop. ⓘ About
- * a second of one device's movement at its fastest (one each 4 ms): only a loop
- * stalled that long fills it, and then a message joins its own bridge's newest.
- * Each carries every button held now, so a joined one still ends right. */
-#define RING 256
+/* The messages, from the bridges' connection threads to the app's loop: the queue
+ * and what it does when a stalled loop fills it are host_pointer_queue.h's. Each
+ * message carries every button held now. */
 /* The bridges that can hold a button at once. */
 #define BRIDGES 8
 /* The buttons a message carries: bit 0 left, 1 right, 2 middle. */
 #define BUTTONS 3
 
-typedef struct {
-    const void *key;
-    int dx, dy;
-    unsigned buttons;
-    int wheel;
-} message_t;
+typedef hpq_message_t message_t;
 
-static message_t s_ring[RING];
-static unsigned s_head = 0, s_count = 0;
+static hpq_t s_queue;
 static SDL_SpinLock s_lock = 0;
-static unsigned long s_joined = 0, s_dropped = 0;
 
 /* What one bridge holds, as handed on here. `taken`: that button's press was
  * Aurora's (touchpad_pointer_stream_host_press), so its release is too. */
@@ -47,47 +39,15 @@ typedef struct {
 } bridge_t;
 
 static bridge_t s_bridges[BRIDGES];
-static message_t s_batch[RING];
+static message_t s_batch[HPQ_SIZE];
 static unsigned long s_messages = 0, s_taken = 0, s_host = 0;
 /* The control port's own key (host_pointer_inject): an address no bridge has. */
 static const char s_port_key = 'p';
 
-static int clamp(int v, int lo, int hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 /* Any thread: one message in, after the others. */
 static bool push(const void *key, int dx, int dy, unsigned buttons, int wheel) {
-    bool in = true;
     SDL_AtomicLock(&s_lock);
-    if (s_count < RING) {
-        message_t *m = &s_ring[(s_head + s_count) % RING];
-        m->key = key;
-        m->dx = dx;
-        m->dy = dy;
-        m->buttons = buttons;
-        m->wheel = wheel;
-        ++s_count;
-    } else {
-        message_t *own = NULL;
-        for (unsigned i = s_count; i-- > 0;) {
-            message_t *m = &s_ring[(s_head + i) % RING];
-            if (m->key == key) {
-                own = m;
-                break;
-            }
-        }
-        if (own != NULL) {
-            own->dx = clamp(own->dx + dx, -32768, 32767);
-            own->dy = clamp(own->dy + dy, -32768, 32767);
-            own->wheel = clamp(own->wheel + wheel, -128, 127);
-            own->buttons = buttons;
-            ++s_joined;
-        } else {
-            ++s_dropped;
-            in = false;
-        }
-    }
+    const bool in = hpq_push(&s_queue, key, dx, dy, buttons, wheel);
     SDL_AtomicUnlock(&s_lock);
     return in;
 }
@@ -180,13 +140,8 @@ void host_pointer_init(void) {
 void host_pointer_tick(void) {
     /* The TV cursor's on or off, for every bridge's listener. */
     bridge_set_tv_cursor(tv_cursor_mode_on());
-    unsigned n = 0;
     SDL_AtomicLock(&s_lock);
-    while (s_count > 0) {
-        s_batch[n++] = s_ring[s_head];
-        s_head = (s_head + 1) % RING;
-        --s_count;
-    }
+    const unsigned n = hpq_drain(&s_queue, s_batch);
     SDL_AtomicUnlock(&s_lock);
     for (unsigned i = 0; i < n; ++i) {
         hand_on(&s_batch[i]);
@@ -194,14 +149,16 @@ void host_pointer_tick(void) {
 }
 
 bool host_pointer_inject(int dx, int dy, unsigned buttons, int wheel) {
-    return push(&s_port_key, clamp(dx, -32768, 32767), clamp(dy, -32768, 32767), buttons & 7u,
-                clamp(wheel, -128, 127));
+    return push(&s_port_key, hpq_clamp(dx, -32768, 32767), hpq_clamp(dy, -32768, 32767), buttons & 7u,
+                hpq_clamp(wheel, -128, 127));
 }
 
 void host_pointer_describe(char *out, size_t len) {
-    if (s_joined != 0 || s_dropped != 0) {
+    /* ⓘ Read without the lock: two counts for a person to read, a pass old at worst. */
+    const unsigned long joined = s_queue.joined, dropped = s_queue.dropped;
+    if (joined != 0 || dropped != 0) {
         snprintf(out, len, "pointer=%lu taken=%lu host=%lu joined=%lu dropped=%lu", s_messages, s_taken, s_host,
-                 s_joined, s_dropped);
+                 joined, dropped);
     } else {
         snprintf(out, len, "pointer=%lu taken=%lu host=%lu", s_messages, s_taken, s_host);
     }
