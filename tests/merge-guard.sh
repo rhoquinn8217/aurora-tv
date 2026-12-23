@@ -1587,6 +1587,32 @@ need "... and its test is there to run" \
 need "... by a runner that needs only cc" \
      tests/ctmbridge/run-tests.sh "for src in tests/ctmbridge/test_\*.c; do"
 
+# --- A controller's own click where the TV cursor is now (rhoquinn8217, 2026-12-22) ---
+# The fix for DS5-USBIP's clicks ("a click of DS5-USBIP's where the TV cursor is now",
+# above), for the clicks a controller on the stream makes itself: its touchpad pressed in,
+# held, tapped and let go, and its triggers while the stick is the mouse. FIVE lines of
+# ours in upstream's session_gamepad.c and two in its session_virt_mouse.c, each right
+# before the click it leads. Losing one compiles, and that click lands behind a moving
+# cursor again.
+need_count "the touchpad's press, hold, tap and their releases tell the host the cursor's point first" \
+     src/app/stream/input/session_gamepad.c "touchpad_pointer_stream_click_point();" 5
+in_order "... the pad pressed in: after press and drag has had its say, right before the click" \
+     src/app/stream/input/session_gamepad.c "void stream_input_handle_cbutton(" \
+     "touchpad_drag_lock_click(state, event->type == SDL_CONTROLLERBUTTONDOWN" "touchpad_pointer_stream_click_point();"
+in_order "... a tap: before its press" \
+     src/app/stream/input/session_gamepad.c "static void touchpad_send_mouse_click(int mouse_button) {" \
+     "touchpad_pointer_stream_click_point();" "LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, mouse_button);"
+in_order "... a hold let go: before its release" \
+     src/app/stream/input/session_gamepad.c "static void touchpad_end_tap(session_input_touchpad_t *state) {" \
+     "touchpad_pointer_stream_click_point();" "LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);"
+need_count "... and so do the triggers while the stick is the mouse" \
+     src/app/stream/input/session_virt_mouse.c "touchpad_pointer_stream_click_point();" 2
+in_order "... and a drag's end as the last finger lifts" \
+     src/app/stream/input/touchpad_drag_lock.c "void touchpad_drag_lock_finger_up(" \
+     "touchpad_pointer_stream_click_point();" "LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);"
+need "... only a warp just sent is run ahead of: a click long after one sends no point" \
+     src/app/input/touchpad_pointer.c "if (!due && (s_warp_at == 0 || (Sint32) (SDL_GetTicks() - s_warp_at) > TOLD_MAX_MS)) {"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

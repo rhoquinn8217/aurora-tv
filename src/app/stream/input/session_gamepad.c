@@ -305,6 +305,7 @@ void stream_input_handle_cbutton(stream_input_t *input, const SDL_ControllerButt
                 if (state != NULL && touchpad_pointer_stream_press(&state->press_auroras, mouse_button == BUTTON_LEFT, event->type == SDL_CONTROLLERBUTTONDOWN)) { return; }
                 /* This fork: press and drag, the left button kept down while a finger stays on the pad (stream/input/touchpad_drag_lock.h). */
                 if (mouse_button == BUTTON_LEFT && touchpad_drag_lock_click(state, event->type == SDL_CONTROLLERBUTTONDOWN, state != NULL ? state->active_fingers : 0)) { return; }
+                touchpad_pointer_stream_click_point();   /* This fork: the host is told where the cursor is before the click (input/touchpad_pointer.h). */
                 LiSendMouseButtonEvent(event->type == SDL_CONTROLLERBUTTONDOWN ?
                                        BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, mouse_button);
                 /* This fork: the click first, then Window Select's Alt let go (stream/input/window_select.h). */
@@ -546,8 +547,8 @@ void stream_input_handle_ctouchpad(stream_input_t *input, const SDL_ControllerTo
                                                  finger->down_timestamp + TOUCHPAD_TAP_THRESHOLD_MS);
             if (hold_elapsed) {
                 state->tap_state = TOUCHPAD_TAP_SINGLE_HOLD;
-                /* This fork: a finger held on Aurora's own button holds it, not the host's (input/touchpad_pointer.h). */
-                if (!touchpad_pointer_stream_press(&state->hold_auroras, true, true)) { LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT); }
+                /* This fork: a finger held on Aurora's own button holds it, not the host's, and the host is told where the cursor is before its press (input/touchpad_pointer.h). */
+                if (!touchpad_pointer_stream_press(&state->hold_auroras, true, true)) { touchpad_pointer_stream_click_point(); LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT); }
             } else {
                 touchpad_end_tap(state);
             }
@@ -723,8 +724,8 @@ void stream_input_update_touchpad_tap_hold(stream_input_t *input) {
                     timestamp,
                     finger->down_timestamp + TOUCHPAD_TAP_THRESHOLD_MS)) {
             state->tap_state = TOUCHPAD_TAP_SINGLE_HOLD;
-            /* This fork: a finger held on Aurora's own button holds it, not the host's (input/touchpad_pointer.h). */
-            if (!touchpad_pointer_stream_press(&state->hold_auroras, true, true)) { LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT); }
+            /* This fork: a finger held on Aurora's own button holds it, not the host's, and the host is told where the cursor is before its press (input/touchpad_pointer.h). */
+            if (!touchpad_pointer_stream_press(&state->hold_auroras, true, true)) { touchpad_pointer_stream_click_point(); LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT); }
         }
     }
 }
@@ -1030,6 +1031,7 @@ static void touchpad_end_tap(session_input_touchpad_t *state) {
     /* This fork: a hold that was Aurora's is let go there (input/touchpad_pointer.h). */
     if (touchpad_pointer_stream_press(&state->hold_auroras, false, false)) { state->tap_state = TOUCHPAD_TAP_NONE; }
     if (state->tap_state == TOUCHPAD_TAP_SINGLE_HOLD) {
+        touchpad_pointer_stream_click_point();   /* This fork: the host is told where the cursor is before the hold is let go (input/touchpad_pointer.h). */
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
         window_select_after_click();   /* This fork: then Window Select's Alt let go (stream/input/window_select.h). */
     }
@@ -1066,6 +1068,7 @@ static void touchpad_send_mouse_click(int mouse_button) {
     if (mouse_button == BUTTON_LEFT && touchpad_pointer_stream_tap()) { return; }
     /* This fork: and a two-finger tap's right click there is nobody's (input/touchpad_pointer.h). */
     if (mouse_button == BUTTON_RIGHT && touchpad_pointer_stream_right_tap()) { return; }
+    touchpad_pointer_stream_click_point();   /* This fork: the host is told where the cursor is before the click (input/touchpad_pointer.h). */
     LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, mouse_button);
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, mouse_button);
     window_select_after_click();   /* This fork: then Window Select's Alt let go (stream/input/window_select.h). */

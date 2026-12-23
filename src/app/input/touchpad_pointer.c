@@ -1006,6 +1006,14 @@ void touchpad_pointer_stream_host_point(stream_input_t *input) {
     if (!due && abs(s_host_x - x) <= 2 && abs(s_host_y - y) <= 2) {
         return;   /* the last warp's report came, or this point went ahead of it */
     }
+    /* ⓘ Only a warp just sent has a report still on its way. Without this, a mouse left
+     * resting within 2 px of an older warp's point read as "no mouse moved since", and a
+     * click long after took the PC's pointer back to the last warp's point: unlikely from
+     * DS5-USBIP's clicks, which come with its movement, but a controller's own trigger or
+     * tap can come at any time. */
+    if (!due && (s_warp_at == 0 || (Sint32) (SDL_GetTicks() - s_warp_at) > TOLD_MAX_MS)) {
+        return;
+    }
     int mx = 0, my = 0;
     SDL_GetMouseState(&mx, &my);
     if (!due && !warp_was_ours(mx, my)) {
@@ -1022,6 +1030,12 @@ void touchpad_pointer_stream_host_point(stream_input_t *input) {
     s_told_at = SDL_GetTicks();
     tp_log("stream: a click's point told the host first, %d,%d: %s", x, y,
            due ? "its warp still to go" : "its warp's report still to come");
+}
+
+void touchpad_pointer_stream_click_point(void) {
+    if (s_app != NULL && s_app->session != NULL) {
+        touchpad_pointer_stream_host_point(session_get_input(s_app->session));
+    }
 }
 
 bool touchpad_pointer_echo_overtaken(int x, int y) {
