@@ -1068,6 +1068,33 @@ again.
 **Merge guard:** "a Settings window's X is not closed as Select goes down" and the rule
 after it.
 
+## The press that opens a Settings section
+
+**Where:** `src/app/ui/settings/settings.controller.c`, `settings_show_pane_popup()`,
+one line after upstream's forced release of the key.
+
+The rows Input, USB Bridge, Host and Experimental open a section in a window over
+Settings as Select goes DOWN (a pad's A, or Enter). Upstream then tells its key driver
+that the key is up (`lv_sdl_key_input_release_key()`), so a held Select does not repeat
+into the new window. LVGL reads that as Select coming UP and clicks whatever has the
+focus then: the new window's first row. Upstream guards its check boxes and its lists
+against that click (`suppress_item_activate`). Since its 1.7.0 the first row of Input is
+a plain button, "Gamepad settings", with no guard. Seen on the C1 on 2026-12-23, with a
+keyboard's Enter: one press on Input opened the section and the Gamepad settings page
+over it. Every file on that path is upstream's own and unchanged here, so by its code
+upstream's build does the same (not seen on a build of upstream's).
+
+This fork's line has LVGL wait for that release and pass it over
+(`lv_indev_wait_release()`): the press that opened the section ends with no click,
+whatever the section's first row is. Upstream's own key driver pairs the same two calls
+for a controller that disconnects (`lv_sdl_key_input_release_gamepad()`). A pointer's
+click opens a section with no key down, and then the line does nothing.
+
+Taking upstream's function back compiles, and Select on Input lands in Gamepad settings
+again, unless upstream guards that button by then: then this line can go.
+
+**Merge guard:** "the press that opened a Settings section clicks nothing in it".
+
 ## The Stats card's states
 
 **Where:** `src/app/ui/streaming/streaming.controller.c`, `stats_card_clicked()`, one

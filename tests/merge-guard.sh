@@ -1621,6 +1621,16 @@ need "... only a warp just sent is run ahead of: a click long after one sends no
 need "the log panel's close button is one of Aurora's buttons over the stream" \
      src/app/ui/streaming/lock_numpad.c "log_overlay_get_close_btn() : NULL, \"the log's close\""
 
+# --- The press that opens a Settings section (2026-12-23, upstream's 1.7.0) ---
+# ⓘ A line of ours in upstream's settings_show_pane_popup(), right after its forced
+# release of the key. LVGL takes that release as a click on the new window's first row,
+# and since 1.7.0 the first row of Input is a plain button: one Select on Input opened
+# the section and the Gamepad settings page over it (seen on the C1). Taking upstream's
+# function back compiles, and it does again.
+in_order "the press that opened a Settings section clicks nothing in it" \
+     src/app/ui/settings/settings.controller.c "static void settings_show_pane_popup" \
+     "lv_sdl_key_input_release_key(c->app->ui.input.key.indev);" "lv_indev_wait_release(c->app->ui.input.key.indev);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"
