@@ -63,7 +63,8 @@ bool lock_numpad_hide_up(void);
 bool lock_numpad_question_up(void);
 
 /* Is this point of the screen on what asks to be clicked: the list's pin, the Mouse category's two
- * choices (the Touchpad's and the Stick's), or the question (all
+ * choices (the Touchpad's and the Stick's), the pinned stats' two buttons, the close
+ * button of upstream's log panel, or the question (all
  * of it, so a click on its words reaches nothing behind)? For the touchpad's click in a
  * stream, which only Aurora's own pointer can bring there (input/touchpad_pointer.h),
  * and a mouse's (lock_numpad_mouse_takes). */

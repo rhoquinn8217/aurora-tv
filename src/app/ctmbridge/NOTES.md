@@ -1161,10 +1161,18 @@ hidden button still has a place on the screen, so `streaming_stats_pin_shown()` 
 none while the buttons' row is hidden: a click beside the pill's numbers is the PC's,
 as anywhere else on the game.
 
+Since its 1.7.0 upstream's log panel (`src/app/util/log_overlay.c`) stays up over the
+stream, with a close button at its right. By the same rule that button is in the list
+while the log is up (`button_at()`). Measured on the C1 before that, on 2026-12-23: a
+mouse's click on it closed the log and clicked the PC behind it as well; by the code a
+controller's click with the TV cursor reached the PC alone and closed nothing. The
+panel's text is no button: a click on it is the PC's, as anywhere else on the game.
+
 Taking either function back compiles: that button's clicks reach the PC behind it again.
 
 **Merge guard:** "the pinned stats' pin is one of Aurora's buttons over the stream" and
-the rules after it.
+the rules after it, and "the log panel's close button is one of Aurora's buttons over
+the stream".
 
 ## Upstream's rows painted grey
 

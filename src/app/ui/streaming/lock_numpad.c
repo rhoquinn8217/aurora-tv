@@ -17,6 +17,7 @@
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/streaming.controller.h"
 #include "util/i18n.h"
+#include "util/log_overlay.h"   /* upstream's log panel and its close button */
 #if defined(TARGET_WEBOS)
 #include "input/auto_bridge.h"
 #include "input/ctm_bridge_gesture.h"
@@ -870,7 +871,11 @@ bool lock_numpad_hide_up(void) {
  * ⭐ And the compact switch upstream v1.4.0 put beside the pin (rhoquinn8217, 2026-12-17:
  * "DualSense touchpad as mouse using the the TV cursor does not click the stat
  * full/compact and pin buttons like the mouse does"): not in this list, a touchpad's click
- * there went to the PC alone and a mouse's to both. */
+ * there went to the PC alone and a mouse's to both.
+ * ⭐ And the close button of the log panel upstream's 1.7.0 shows over the stream
+ * (util/log_overlay.h), by the same rule: measured on the C1 (2026-12-23), a mouse's
+ * click on it closed the log and clicked the PC behind it. Only while the log is up:
+ * off, its panel is hidden, not gone. */
 static const char *button_at(lv_coord_t x, lv_coord_t y) {
     const struct {
         lv_obj_t *obj;
@@ -880,7 +885,8 @@ static const char *button_at(lv_coord_t x, lv_coord_t y) {
                 {s_tog_touch, "the Touchpad choice"},
                 {s_tog_stick, "the Stick choice"},
                 {streaming_stats_pin_shown(), "the stats' pin"},
-                {streaming_stats_compact_shown(), "the stats' compact switch"}};
+                {streaming_stats_compact_shown(), "the stats' compact switch"},
+                {log_overlay_is_enabled() ? log_overlay_get_close_btn() : NULL, "the log's close"}};
     for (int i = 0; i < (int) (sizeof asks / sizeof asks[0]); ++i) {
         if (asks[i].obj == NULL) {
             continue;

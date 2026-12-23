@@ -1613,6 +1613,14 @@ in_order "... and a drag's end as the last finger lifts" \
 need "... only a warp just sent is run ahead of: a click long after one sends no point" \
      src/app/input/touchpad_pointer.c "if (!due && (s_warp_at == 0 || (Sint32) (SDL_GetTicks() - s_warp_at) > TOLD_MAX_MS)) {"
 
+# --- The log panel's close button over the stream (2026-12-23, upstream's 1.7.0) ---
+# ⓘ In a file of ours. Upstream's 1.7.0 log panel stays up over the stream, with a close
+# button. Not in the list, a mouse's click on it closed the log and clicked the PC behind
+# it as well (measured on the C1), and a controller's click with the TV cursor reached
+# the PC alone.
+need "the log panel's close button is one of Aurora's buttons over the stream" \
+     src/app/ui/streaming/lock_numpad.c "log_overlay_get_close_btn() : NULL, \"the log's close\""
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"
