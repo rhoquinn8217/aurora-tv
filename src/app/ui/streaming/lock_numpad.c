@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 
+#include "app_settings.h"   /* STATS_STYLE_DETAILED, upstream's "Statistics style" */
 #include "util/font.h"   /* app_fonts_t, which the theme's header names */
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -72,6 +73,8 @@
  * Desktop Mode Key over the stream to the right side if gui now has the stats on the
  * left side"), as far from the screen's right edge as the others are from its left, and
  * under the bar, this far, where the bar reaches it.
+ * ⭐ WHEREVER THE PANEL IS since upstream's 1.7.0, which lets it stand in six places and
+ * be a small pill: a list moves only where the panel reaches it (list_place).
  * ⓘ No list is up while the menu is open (lock_numpad_tick), so none keeps off it. From
  * 2026-12-15 until 2026-12-18 Desktop Mode's stood in the menu beside the stats, and
  * moved left to keep off the menu's cards (ctmbridge/NOTES.md, "The menu's width"). */
@@ -703,30 +706,51 @@ static bool after_sign_in(void) {
 #endif
 }
 
-/* Where the list goes: the corner, or clear of upstream's stats panel while that is
- * shown (NUMPAD_STATS_GAP). Desktop Mode's at the right, the other two at the left. */
+/* Where the list goes: its corner, Desktop Mode's the top right and the other two the
+ * top left, or clear of upstream's stats panel where that panel would be over it
+ * (NUMPAD_STATS_GAP).
+ * ⓘ ONLY WHERE THE TWO MEET, since upstream's 1.7.0. Until then the panel was at the top
+ * left or a bar across the top, and a list at the left always moved. 1.7.0 puts the
+ * panel in any of six places ("Statistics position") and adds a small pill ("Statistics
+ * style"), so a list moves only when the panel reaches it:
+ *   - the bar: under one across the top, as before; one across the bottom that a long
+ *     list reaches is left under the list's foot, there being nowhere to go;
+ *   - the full panel: beside it, toward the middle of the screen, as a list at the left
+ *     always went, and under it only where there is no room beside;
+ *   - the pill: under it, and beside it only where the list does not fit under. */
 static void list_place(lock_keys_mode_t mode, lv_coord_t *x, lv_coord_t *y) {
-    *x = NUMPAD_MARGIN_X;
+    const lv_coord_t hor = lv_disp_get_hor_res(NULL);
+    const lv_coord_t ver = lv_disp_get_ver_res(NULL);
+    /* Its rows are laid out by now or are here, so its size is known. */
+    lv_obj_update_layout(s_up);
+    const lv_coord_t width = lv_obj_get_width(s_up);
+    const lv_coord_t height = lv_obj_get_height(s_up);
+    const bool right = mode == LOCK_KEYS_DESKTOP;
+    *x = right ? (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, hor - NUMPAD_MARGIN_X - width) : NUMPAD_MARGIN_X;
     *y = NUMPAD_MARGIN_Y;
     lv_area_t stats;
-    const bool stats_up = bridge_overlay_stats_area(&stats);
-    if (mode == LOCK_KEYS_DESKTOP) {
-        /* Its rows are laid out by now or are here, so its width is known. */
-        lv_obj_update_layout(s_up);
-        const lv_coord_t width = lv_obj_get_width(s_up);
-        *x = (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, lv_disp_get_hor_res(NULL) - NUMPAD_MARGIN_X - width);
-        if (stats_up && stats.x2 >= *x && stats.x1 < *x + width) {
-            *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+    if (!bridge_overlay_stats_area(&stats)) {
+        return;
+    }
+    if (stats.x2 < *x || stats.x1 >= *x + width || stats.y2 < *y || stats.y1 >= *y + height) {
+        return;
+    }
+    const lv_coord_t under = (lv_coord_t) LV_MAX(*y, stats.y2 + 1 + NUMPAD_STATS_GAP);
+    if (lv_area_get_width(&stats) > hor / 2) {
+        if (stats.y1 < ver / 2) {
+            *y = under;
         }
         return;
     }
-    if (!stats_up) {
-        return;
-    }
-    if (lv_area_get_width(&stats) > lv_disp_get_hor_res(NULL) / 2) {
-        *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+    const lv_coord_t beside = right ? (lv_coord_t) (stats.x1 - NUMPAD_STATS_GAP - width)
+                                    : (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP);
+    const bool fits_beside = right ? beside >= NUMPAD_MARGIN_X : beside + width <= hor - NUMPAD_MARGIN_X;
+    const bool fits_under = under + height <= ver - NUMPAD_MARGIN_Y;
+    const bool panel = bridge_overlay_stats_built() == STATS_STYLE_DETAILED;
+    if (fits_under && !(panel && fits_beside)) {
+        *y = under;
     } else {
-        *x = LV_MAX(*x, (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP));
+        *x = (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, LV_MIN(hor - NUMPAD_MARGIN_X - width, beside));
     }
 }
 

@@ -25,7 +25,7 @@
  *     detached from it, which closes the card (dualsense_audio_detach);
  *   - take_back, as the pad is announced to a host again (after a release, at the
  *     next stream) or when its plug was refused: attached again, as upstream
- *     attaches it when a pad arrives (app_input_gamepad_state_init), so that the
+ *     attaches it when a pad arrives (gamepad_attach_extras), so that the
  *     arrival names what the pad can play.
  *
  * ⓘ Only a pad let_go took upstream's audio from is given it back. One upstream

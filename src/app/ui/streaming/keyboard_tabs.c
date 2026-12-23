@@ -216,16 +216,3 @@ void keyboard_tabs_create(lv_obj_t *keyboard, lv_obj_t *panel) {
     lv_obj_add_event_cb(panel, panel_resized, LV_EVENT_SIZE_CHANGED, NULL);
     row_place();
 }
-
-void keyboard_tabs_fit_name(lv_obj_t *board, const char *name, lv_coord_t width, const lv_font_t **font,
-                            lv_point_t *size) {
-    if (board == NULL || name == NULL || font == NULL || size == NULL || size->x <= width) {
-        return;
-    }
-    const lv_font_t *tiny = lv_theme_moonlight_get_font_tiny(board);
-    if (tiny == NULL) {
-        return;
-    }
-    *font = tiny;
-    lv_txt_get_size(size, name, tiny, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-}

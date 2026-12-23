@@ -335,7 +335,8 @@ static void cmd_prompt(control_job_t *job, const char *args)
  * (2026-10-17), where until then only a person looking at the TV could. */
 static void cmd_ui(control_job_t *job)
 {
-    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s\n",
+    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s "
+               "stats_style=%s menu_over=%d\n",
           streaming_overlay_shown() ? "open" : "closed",
           streaming_soft_keyboard_shown() ? "open" : "closed",
           streaming_stats_shown() ? "shown" : "hidden",
@@ -344,7 +345,7 @@ static void cmd_ui(control_job_t *job)
           cursor_align_shown() ? "open" : "closed",
           tv_cursor_drawn() ? "drawn" : "hidden",
           s_app->session != NULL ? "active" : "idle",
-          bridge_overlay_stats_card());
+          bridge_overlay_stats_card(), bridge_overlay_stats_panel(), bridge_overlay_menu_over());
 }
 
 /* What the screen shows over a locked Windows (ui/streaming/lock_numpad.h), and a

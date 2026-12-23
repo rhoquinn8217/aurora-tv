@@ -725,7 +725,7 @@ bool lock_keys_button(stream_input_t *input, app_gamepad_state_t *gamepad, const
             window_select_let_go(input, "PS");
         }
         if (pad_on_stream(input, gamepad)) {
-            LiSendMultiControllerEvent(gamepad->gs_id, input->input->activeGamepadMask, down ? SPECIAL_FLAG : 0, 0,
+            LiSendMultiControllerEvent(gamepad->gs_id, stream_input_gamepad_mask(input), down ? SPECIAL_FLAG : 0, 0,
                                        0, 0, 0, 0, 0);
         }
         return true;
@@ -831,7 +831,7 @@ static void lock_begin(stream_input_t *input, lock_keys_mode_t mode) {
             continue;
         }
         gamepad->buttons = 0;
-        LiSendMultiControllerEvent(gamepad->gs_id, input->input->activeGamepadMask, 0, 0, 0, 0, 0, 0, 0);
+        LiSendMultiControllerEvent(gamepad->gs_id, stream_input_gamepad_mask(input), 0, 0, 0, 0, 0, 0, 0);
     }
 #if defined(TARGET_WEBOS)
     ctm_bridge_gesture_note(mode == LOCK_KEYS_LOCK
@@ -889,7 +889,7 @@ static void lock_end(stream_input_t *input) {
          * unlocked must not press anything in a game. */
         gamepad->buttons = 0;
         bridge_switch_hold_keep_quiet(input, gamepad);
-        bridge_switch_hold_send(gamepad, input->input->activeGamepadMask, false);
+        bridge_switch_hold_send(gamepad, stream_input_gamepad_mask(input), false);
     }
 }
 

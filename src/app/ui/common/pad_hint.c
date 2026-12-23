@@ -1,6 +1,5 @@
-/* Upstream's button caps as the buttons of what was used last, a pad's or a keyboard's
- * keys, and a hint that does what it says when a pointer clicks it. The why is in the
- * header. */
+/* Upstream's button caps as a keyboard's keys while a keyboard is what is in use, and a
+ * hint that does what it says when a pointer clicks it. The why is in the header. */
 
 #include "pad_hint.h"
 
@@ -28,11 +27,10 @@
 /* How often the caps on screen ask whose buttons to show. */
 #define HINT_PERIOD_MS 250
 
-/* What the caps show. Upstream draws the first two itself (button_hint.c, cap_draw), and
- * which of its two it draws is pad_hint_playstation()'s answer or else its setting's. */
+/* What the caps show. Upstream draws the first itself (button_hint.c, cap_draw): the set
+ * its setting names, and on Auto that of the pad used last (its own, since its 1.7.0). */
 typedef enum {
-    LOOK_UPSTREAM = 0,  /* upstream's drawing as its setting says: an Xbox pad's letters, or its PlayStation symbols */
-    LOOK_PLAYSTATION,   /* upstream's drawing of its PlayStation symbols, for a PlayStation pad in hand */
+    LOOK_UPSTREAM = 0,  /* upstream's drawing: an Xbox pad's letters, its PlayStation symbols or a Nintendo pad's letters */
     LOOK_KEYBOARD,      /* a keyboard's key, drawn here */
 } hint_look_t;
 
@@ -73,31 +71,23 @@ static bool s_watching = false;
  * every key the keyboard grab hands the interface (pad_hint_keyboard_used); a pad's
  * press clears it. ⓘ Written on the threads that queue events. */
 static SDL_atomic_t s_keyboard;
-/* True while upstream draws a cap of pad_hint_pad_cap's: pad_hint_playstation() answers for
- * the pad then. Set by cap_draw, which runs before upstream's drawing, and cleared once
- * the cap is drawn (cap_drawn). */
-static bool s_drawing_pad = false;
-/* The set those caps were last drawn in, to draw them again when it changes. */
-static pad_family_t s_pad_family = PAD_FAMILY_PLAYSTATION;
+/* The set upstream's caps were last drawn in (its family, and whether the letters are
+ * crossed), to draw them again when it changes; -1 before the first look. */
+static int s_set = -1;
 
-static bool playstation_in_hand(void) {
-    return pad_family_present() && pad_family_current() == PAD_FAMILY_PLAYSTATION;
-}
-
-/* "Controller layout" first: Xbox and PlayStation stay as chosen whatever is in use, and
- * Auto, the default, is what was used last (the header). */
+/* "Controller layout" first: a set chosen there stays as chosen whatever is in use. On
+ * Auto, the default, a keyboard used last shows its keys, and anything else is upstream's
+ * own Auto: the pad used last (the header). */
 static hint_look_t look_wanted(void) {
-    if (app_configuration != NULL && app_configuration->controller_glyphs != CONTROLLER_GLYPHS_AUTO) {
+    if (app_configuration != NULL && app_configuration->controller_layout != CONTROLLER_LAYOUT_AUTO) {
         return LOOK_UPSTREAM;
     }
-    if (SDL_AtomicGet(&s_keyboard) != 0) {
-        return LOOK_KEYBOARD;
-    }
-    return playstation_in_hand() ? LOOK_PLAYSTATION : LOOK_UPSTREAM;
+    return SDL_AtomicGet(&s_keyboard) != 0 ? LOOK_KEYBOARD : LOOK_UPSTREAM;
 }
 
 /* A button with a key here. One upstream adds later (Start, since its 1.6.0) keeps
- * upstream's own cap in every look, its word the pad's through pad_hint_playstation(). */
+ * upstream's own cap in every look, its word that of the pad used last, as upstream
+ * writes it. */
 static bool is_ours(ui_button_t button) {
     return button <= UI_BUTTON_RB;
 }
@@ -141,24 +131,25 @@ static void hint_show(hint_t *hint, hint_look_t look) {
      * card beside the cap moves with the cap's width. While the Stats card had a check
      * left of its R1, a cap drawn again alone, "End" in place of R1, left the old check
      * behind, cut off where the wider cap began (the lab's picture, 2026-12-16). ⓘ And a
-     * cap left as upstream's is drawn again here too: its symbols are the pad's
-     * (pad_hint_playstation). */
+     * cap left as upstream's is drawn again here too. */
     lv_obj_invalidate(lv_obj_get_parent(hint->cap));
 }
 
 static void hints_tick(lv_timer_t *timer) {
     (void) timer;
-    /* The caps of this fork's lists are the pad in hand's on Auto, a keyboard used or not,
-     * so they are drawn again when that pad's set changes, whether the look of the other
-     * caps does or not: with a keyboard in use, a pad plugged in or out changes the one
-     * and not the other. */
-    const pad_family_t family = pad_hint_family();
-    if (family != s_pad_family) {
-        s_pad_family = family;
+    /* ⭐ UPSTREAM'S CAPS, DRAWN AGAIN WHEN THE SET THEY SHOW CHANGES. Upstream does that
+     * itself only in its menus, and never over a running game (app.c,
+     * sync_button_hints): "the menus draw themselves with the current icons when they
+     * open". The caps of this fork's lists stand OVER the game (Desktop Mode's list, the
+     * lock's numpad), so with a DualSense and an Xbox pad both connected, the list would
+     * keep the icons of the one pressed before it came up. And a set the control port
+     * forces (pad_hint_forced) changes with no press at all. ⓘ The cap alone: upstream
+     * sizes it for the widest name of any of its sets, so nothing beside it moves. */
+    const int set = ((int) button_hint_family() << 1) | (button_hint_labels_crossed() ? 1 : 0);
+    if (set != s_set) {
+        s_set = set;
         for (hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
-            if (hint->pad_only) {
-                lv_obj_invalidate(hint->cap);
-            }
+            lv_obj_invalidate(hint->cap);
         }
     }
     const hint_look_t look = look_wanted();
@@ -167,7 +158,7 @@ static void hints_tick(lv_timer_t *timer) {
     }
     s_look = look;
     /* ⓘ Every cap upstream draws is one of these (button_hint_cap hands each over), and
-     * upstream sizes a cap for the wider of its two names, so drawing each again is all a
+     * upstream sizes a cap for the widest of its names, so drawing each again is all a
      * change takes. */
     for (hint_t *hint = s_hints; hint != NULL; hint = hint->next) {
         hint_show(hint, look);
@@ -175,16 +166,13 @@ static void hints_tick(lv_timer_t *timer) {
 }
 
 /* ⭐ A KEYBOARD'S KEY IN PLACE OF UPSTREAM'S CAP. Since its 1.6.0 upstream's cap is one
- * object that draws itself (button_hint.c, cap_draw), an Xbox pad's or its PlayStation
- * symbols. This runs BEFORE that handler: with a keyboard in use it draws the key's pill
- * and ends the event there, so upstream's never paints under it; otherwise it does
- * nothing and upstream's draws. The key's name is an object of ours inside the cap
- * (hint->mark) and draws itself after. It also tells pad_hint_playstation() whether the
- * cap upstream is about to draw is one of this fork's lists' (pad_hint_pad_cap), until
- * cap_drawn. */
+ * object that draws itself (button_hint.c, cap_draw), in the set its setting names or
+ * that of the pad used last. This runs BEFORE that handler: with a keyboard in use it
+ * draws the key's pill and ends the event there, so upstream's never paints under it;
+ * otherwise it does nothing and upstream's draws. The key's name is an object of ours
+ * inside the cap (hint->mark) and draws itself after. */
 static void cap_draw(lv_event_t *event) {
     const hint_t *hint = lv_event_get_user_data(event);
-    s_drawing_pad = hint->pad_only;
     if (hint->look != LOOK_KEYBOARD) {
         return;
     }
@@ -224,13 +212,6 @@ static void cap_outline(lv_event_t *event) {
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_target(event), &area);
     lv_draw_rect(lv_event_get_draw_ctx(event), &rect, &area);
-}
-
-/* Upstream has drawn a cap of pad_hint_pad_cap's: pad_hint_playstation() answers for what
- * is in use again. */
-static void cap_drawn(lv_event_t *event) {
-    (void) event;
-    s_drawing_pad = false;
 }
 
 /* The cap goes, and our mark with it. */
@@ -293,15 +274,16 @@ void pad_hint_keyboard_used(void) {
     SDL_AtomicSet(&s_keyboard, 1);
 }
 
-bool pad_hint_playstation(void) {
-    /* A cap of this fork's lists, being drawn: the pad's (pad_hint_pad_cap). Upstream asks
-     * its setting after this, so Xbox and PlayStation stay as chosen there too. */
-    if (s_drawing_pad) {
-        return pad_hint_family() == PAD_FAMILY_PLAYSTATION;
+int pad_hint_forced(void) {
+    /* Only on Auto: a set chosen in "Controller layout" stays as chosen. */
+    if (app_configuration == NULL || app_configuration->controller_layout != CONTROLLER_LAYOUT_AUTO) {
+        return -1;
     }
-    /* What the caps on screen show, while there are any: they change together, four
-     * times a second, and upstream's words change with them and never before. */
-    return (s_timer != NULL ? s_look : look_wanted()) == LOOK_PLAYSTATION;
+    const int forced = pad_family_forced();
+    if (forced < 0) {
+        return -1;
+    }
+    return forced == PAD_FAMILY_PLAYSTATION ? CONTROLLER_FAMILY_PLAYSTATION : CONTROLLER_FAMILY_XBOX;
 }
 
 void pad_hint_cap_made(lv_obj_t *cap, ui_button_t button) {
@@ -316,8 +298,8 @@ void pad_hint_cap_made(lv_obj_t *cap, ui_button_t button) {
     hint->cap = cap;
     hint->button = button;
     hint->look = LOOK_UPSTREAM;
-    /* Upstream gives a cap its width as a number too: wide enough for the longer name of
-     * either of its layouts. */
+    /* Upstream gives a cap its width as a number too: wide enough for the longest name of
+     * any of its layouts. */
     hint->width = lv_obj_get_style_width(cap, LV_PART_MAIN);
     hint->next = s_hints;
     s_hints = hint;
@@ -340,13 +322,9 @@ void pad_hint_cap_made(lv_obj_t *cap, ui_button_t button) {
 }
 
 pad_family_t pad_hint_family(void) {
-    if (app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_XBOX) {
-        return PAD_FAMILY_XBOX;
-    }
-    if (app_configuration != NULL && app_configuration->controller_glyphs == CONTROLLER_GLYPHS_PLAYSTATION) {
-        return PAD_FAMILY_PLAYSTATION;
-    }
-    return pad_family_current();
+    /* What upstream's caps beside the mark are drawn in, so a list never mixes two sets.
+     * ⓘ This fork's marks have no Nintendo set: an Xbox pad's stand in for it. */
+    return button_hint_family() == CONTROLLER_FAMILY_PLAYSTATION ? PAD_FAMILY_PLAYSTATION : PAD_FAMILY_XBOX;
 }
 
 lv_obj_t *pad_hint_pad_cap(lv_obj_t *parent, ui_button_t button, lv_coord_t size) {
@@ -363,7 +341,6 @@ lv_obj_t *pad_hint_pad_cap(lv_obj_t *parent, ui_button_t button, lv_coord_t size
         lv_obj_set_size(cap, size, size);
         hint->width = size;
     }
-    lv_obj_add_event_cb(cap, cap_drawn, LV_EVENT_DRAW_MAIN_END, hint);
     return cap;
 }
 

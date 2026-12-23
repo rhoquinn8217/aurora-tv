@@ -111,3 +111,6 @@ bool pad_family_present(void);
 /* For a picture of the set not in hand: `force` is a family, or -1 to follow the
  * pad again. Not saved. */
 void pad_family_force(int force);
+
+/* The family forced, or -1 while the pad is followed. */
+int pad_family_forced(void);

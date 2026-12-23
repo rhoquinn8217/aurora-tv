@@ -138,12 +138,33 @@ static bool stream_input_gamepad_sends_moonlight(const stream_input_t *input,
         (input->moonlightExcludedMask & (1u << gamepad->gs_id))) {
         return false;
     }
+#if TARGET_WEBOS
+    /* A hotplugged DualSense is announced once its features are attached (about 2 s). Input
+     * sent before that would make the host create a plain pad first. */
+    if (gamepad->extras_pending && (input->announcedGamepadMask & (1u << (unsigned) gamepad->gs_id)) == 0) {
+        return false;
+    }
+#endif
     return true;
 }
 
 static uint16_t stream_input_moonlight_active_mask(const stream_input_t *input)
 {
-    return (uint16_t) input->input->activeGamepadMask;
+    uint16_t mask = (uint16_t) input->input->activeGamepadMask;
+#if TARGET_WEBOS
+    for (int i = 0, j = app_input_get_max_gamepads(input->input); i < j; ++i) {
+        const app_gamepad_state_t *gamepad = app_input_gamepad_state_by_index(input->input, i);
+        if (gamepad != NULL && !stream_input_gamepad_sends_moonlight(input, gamepad)) {
+            mask &= (uint16_t) ~(1u << (unsigned) gamepad->gs_id);
+        }
+    }
+#endif
+    return mask;
+}
+
+/* This fork: the same mask for this fork's own packets (lock_keys.c). Why: ctmbridge/NOTES.md, "One mask for every packet". */
+short stream_input_gamepad_mask(const stream_input_t *input) {
+    return (short) stream_input_moonlight_active_mask(input);
 }
 
 void stream_input_touchpad_mouse_init(stream_input_t *input) {
@@ -416,7 +437,7 @@ void stream_input_handle_caxis(stream_input_t *input, const SDL_ControllerAxisEv
         vmouse_set_vector(&input->vmouse, 0, 0);
         vmouse_set_trigger(&input->vmouse, 0, 0);
     }
-    bridge_switch_hold_send(gamepad, input->input->activeGamepadMask, vmouse_intercepted(input, gamepad));
+    bridge_switch_hold_send(gamepad, (short) stream_input_moonlight_active_mask(input), vmouse_intercepted(input, gamepad));
 }
 
 void stream_input_handle_csensor(stream_input_t *input, const SDL_ControllerSensorEvent *event) {
@@ -755,7 +776,8 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
     if (!stream_input_gamepad_sends_moonlight(input, gamepad)) {
         return;
     }
-    if (input->announcedGamepadMask & (1 << gamepad->gs_id)) {
+    /* Before the connection is up the message is lost, yet the pad would count as announced. */
+    if (!input->started || (input->announcedGamepadMask & (1 << gamepad->gs_id))) {
         return;
     }
     input->announcedGamepadMask |= 1 << gamepad->gs_id;
@@ -788,6 +810,24 @@ void stream_input_send_gamepad_arrive(stream_input_t *input, app_gamepad_state_t
             break;
         }
     }
+    /* Gamepad settings -> "Controller type": the PC gets this type whatever the pad is (an
+     * XInput pad as a DualSense picks up PlayStation prompts in games, for one). */
+    switch (app_configuration->gamepad_type) {
+        case GAMEPAD_TYPE_XBOX:
+            type = LI_CTYPE_XBOX;
+            capabilities |= LI_CCAP_ANALOG_TRIGGERS;
+            break;
+        case GAMEPAD_TYPE_PLAYSTATION:
+            type = LI_CTYPE_PS;
+            capabilities |= LI_CCAP_ANALOG_TRIGGERS;
+            break;
+        case GAMEPAD_TYPE_NINTENDO:
+            type = LI_CTYPE_NINTENDO;
+            break;
+        default:
+            break;
+    }
+    commons_log_info("Input", "  announced as type %d", type);
     /* Reported from the hardware rather than the active mode: the pad exists either
      * way, we simply keep its events to ourselves while it is acting as a mouse. */
     if (controller_has_touchpad(gamepad)) {
@@ -940,7 +980,7 @@ static void stream_input_send_buttons(stream_input_t *input, app_gamepad_state_t
         return;
     }
     /* This fork: what was held as the pad came back from a bridge is left out (bridge_switch_hold.c). */
-    bridge_switch_hold_send(gamepad, input->input->activeGamepadMask, false);
+    bridge_switch_hold_send(gamepad, (short) stream_input_moonlight_active_mask(input), false);
     stream_input_send_gamepad_battery(input, gamepad, false);
 }
 
@@ -1127,7 +1167,7 @@ static void release_buttons(stream_input_t *input, app_gamepad_state_t *gamepad)
     if (!stream_input_gamepad_sends_moonlight(input, gamepad)) {
         return;
     }
-    LiSendMultiControllerEvent(gamepad->gs_id, input->input->activeGamepadMask, gamepad->buttons, gamepad->leftTrigger,
+    LiSendMultiControllerEvent(gamepad->gs_id, (short) stream_input_moonlight_active_mask(input), gamepad->buttons, gamepad->leftTrigger,
                                gamepad->rightTrigger, gamepad->leftStickX, gamepad->leftStickY, gamepad->rightStickX,
                                gamepad->rightStickY);
 }

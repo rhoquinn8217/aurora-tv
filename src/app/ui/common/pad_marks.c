@@ -484,6 +484,10 @@ void pad_family_force(int force) {
     s_forced = force;
 }
 
+int pad_family_forced(void) {
+    return s_forced;
+}
+
 pad_family_t pad_family_current(void) {
     if (s_forced >= 0) {
         return (pad_family_t) s_forced;

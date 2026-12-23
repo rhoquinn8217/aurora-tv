@@ -22,7 +22,7 @@ void app_input_handle_event(app_input_t *input, const SDL_Event *event) {
             return;
         }
 #endif
-        app_input_init_gamepad(input, event->jdevice.which);
+        app_input_gamepad_device_added(input, event->jdevice.which);
     } else if (event->type == SDL_JOYDEVICEREMOVED) {
         ctm_bridge_gesture_reset(event->jdevice.which);
         app_input_close_gamepad(input, event->jdevice.which);
