@@ -677,8 +677,8 @@ What it costs: less of the game shows beside the menu while it is open. From
 2026-12-15 until 2026-12-18 the list of what a controller does in Desktop Mode
 stood in the menu beside the stats, and on a 16:9 screen the three were a little
 wider than the screen, so that list moved left to keep off the menu's cards. No
-list is in the menu since then, and Desktop Mode's is at the top right
-(`ui/streaming/lock_numpad.c`, a file of ours).
+list is in the menu since then; where Desktop Mode's stands over the stream is in
+"The Stats card's states", below (`ui/streaming/lock_numpad.c`, a file of ours).
 
 A page may be wider than the menu, where what it shows needs the room
 (rhoquinn8217, 2026-12-15: "A reason why the menu can't be a stretch longer
@@ -786,6 +786,16 @@ shows.
 This fork's lists over the stream (Desktop Mode's, the lock's numpad) keep clear of the
 stats wherever those are: under a bar across the top, beside the full panel, under the
 pill (`ui/streaming/lock_numpad.c`, `list_place()`, a file of ours).
+
+Desktop Mode's list is at the top left, and changes sides for one thing only
+(rhoquinn8217, 2026-12-23: "Desktop Modes Legend should Default to the Left.  It should
+be on the left in Micro, and compact mode.  When Full Mode is up, the legend goes to
+the opposite side if it is opened but if stats are closed, it goes to the left."): while
+the full panel is up on the left it stands at the top right, opposite the panel, and it
+comes back as the panel goes or becomes the pill or the bar. A full panel on the right
+has the list at the left already; one in the middle has no opposite side, and the list
+stays left. From 2026-12-18 until then it was always at the top right, which dated from
+upstream's stats having one place, the top left.
 
 Upstream's comment on `streaming_stats_create()` in `streaming.controller.h` goes
 on saying the setting selects the layout. It is left as it is: read it as "the

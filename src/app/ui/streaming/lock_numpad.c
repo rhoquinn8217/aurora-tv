@@ -70,12 +70,20 @@
  * the top right. Since then they are at the top left, pinned over the stream: the
  * sign-in and User Account Control lists go beside the panel, this far from it, or under
  * it when it is the bar across the top (list_place).
- * ⭐ AND DESKTOP MODE'S AT THE TOP RIGHT since 2026-12-18 (rhoquinn8217: "Lets move the
+ * ⭐ AND DESKTOP MODE'S AT THE TOP RIGHT from 2026-12-18 (rhoquinn8217: "Lets move the
  * Desktop Mode Key over the stream to the right side if gui now has the stats on the
- * left side"), as far from the screen's right edge as the others are from its left, and
- * under the bar, this far, where the bar reaches it.
+ * left side"), as far from the screen's right edge as the others are from its left.
  * ⭐ WHEREVER THE PANEL IS since upstream's 1.7.0, which lets it stand in six places and
  * be a small pill: a list moves only where the panel reaches it (list_place).
+ * ⭐ DESKTOP MODE'S AT THE LEFT AGAIN, AND RIGHT ONLY OPPOSITE THE FULL PANEL, since
+ * 2026-12-23: with six places the stats are no longer "on the left side", and
+ * rhoquinn8217 set the rule anew: "Desktop Modes Legend should Default to the Left.  It
+ * should be on the left in Micro, and compact mode.  When Full Mode is up, the legend
+ * goes to the opposite side if it is opened but if stats are closed, it goes to the
+ * left." So it is at the top left with no stats, with the pill and with the bar (under
+ * either where they meet, as the other lists are), and at the top right while the full
+ * panel is up on the left. A full panel on the right has it at the left already; one in
+ * the middle has no opposite side, and the list stays at the left.
  * ⓘ No list is up while the menu is open (lock_numpad_tick), so none keeps off it. From
  * 2026-12-15 until 2026-12-18 Desktop Mode's stood in the menu beside the stats, and
  * moved left to keep off the menu's cards (ctmbridge/NOTES.md, "The menu's width"). */
@@ -707,9 +715,12 @@ static bool after_sign_in(void) {
 #endif
 }
 
-/* Where the list goes: its corner, Desktop Mode's the top right and the other two the
- * top left, or clear of upstream's stats panel where that panel would be over it
- * (NUMPAD_STATS_GAP).
+/* Where the list goes: the top left, or clear of upstream's stats panel where that panel
+ * would be over it (NUMPAD_STATS_GAP). Desktop Mode's alone changes sides: it stands at
+ * the top right while the full panel is up on the left, opposite it, and comes back as
+ * the panel goes or becomes the pill or the bar (the rule and its words: NUMPAD_STATS_GAP).
+ * ⓘ "On the left" is the panel's middle in the left two fifths of the screen: every left
+ * place upstream has is well inside that, and a panel in the middle is not.
  * ⓘ ONLY WHERE THE TWO MEET, since upstream's 1.7.0. Until then the panel was at the top
  * left or a bar across the top, and a list at the left always moved. 1.7.0 puts the
  * panel in any of six places ("Statistics position") and adds a small pill ("Statistics
@@ -726,11 +737,13 @@ static void list_place(lock_keys_mode_t mode, lv_coord_t *x, lv_coord_t *y) {
     lv_obj_update_layout(s_up);
     const lv_coord_t width = lv_obj_get_width(s_up);
     const lv_coord_t height = lv_obj_get_height(s_up);
-    const bool right = mode == LOCK_KEYS_DESKTOP;
+    lv_area_t stats = {0, 0, 0, 0};
+    const bool stats_up = bridge_overlay_stats_area(&stats);
+    const bool panel = stats_up && bridge_overlay_stats_built() == STATS_STYLE_DETAILED;
+    const bool right = mode == LOCK_KEYS_DESKTOP && panel && (stats.x1 + stats.x2) / 2 < hor * 2 / 5;
     *x = right ? (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, hor - NUMPAD_MARGIN_X - width) : NUMPAD_MARGIN_X;
     *y = NUMPAD_MARGIN_Y;
-    lv_area_t stats;
-    if (!bridge_overlay_stats_area(&stats)) {
+    if (!stats_up) {
         return;
     }
     if (stats.x2 < *x || stats.x1 >= *x + width || stats.y2 < *y || stats.y1 >= *y + height) {
@@ -747,7 +760,6 @@ static void list_place(lock_keys_mode_t mode, lv_coord_t *x, lv_coord_t *y) {
                                     : (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP);
     const bool fits_beside = right ? beside >= NUMPAD_MARGIN_X : beside + width <= hor - NUMPAD_MARGIN_X;
     const bool fits_under = under + height <= ver - NUMPAD_MARGIN_Y;
-    const bool panel = bridge_overlay_stats_built() == STATS_STYLE_DETAILED;
     if (fits_under && !(panel && fits_beside)) {
         *y = under;
     } else {

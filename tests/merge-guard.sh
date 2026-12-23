@@ -1404,7 +1404,14 @@ need "Desktop Mode's list is not in the menu: a list shows only while nothing bl
      src/app/ui/streaming/lock_numpad.c "const bool showing = up && !lock_keys_list_hidden();"
 need "... as upstream's menu blocks the input while it is open" \
      src/app/ui/root.c "return streaming_overlay_shown() || streaming_soft_keyboard_shown()"
-need "Desktop Mode's list is at the top right" \
+# ⭐ At the left since 2026-12-23 (rhoquinn8217: "Desktop Modes Legend should Default to the
+# Left.  It should be on the left in Micro, and compact mode.  When Full Mode is up, the
+# legend goes to the opposite side if it is opened but if stats are closed, it goes to the
+# left."). Losing the first line compiles, and the list never leaves the left, under or
+# beside a full panel that is there too.
+need "Desktop Mode's list is at the top left, and at the top right only opposite a full stats panel on the left" \
+     src/app/ui/streaming/lock_numpad.c "const bool right = mode == LOCK_KEYS_DESKTOP && panel && (stats.x1 + stats.x2) / 2 < hor \* 2 / 5;"
+need "... as far from the right edge there as the lists are from the left" \
      src/app/ui/streaming/lock_numpad.c "\*x = right ? (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, hor - NUMPAD_MARGIN_X - width) : NUMPAD_MARGIN_X;"
 # ⓘ Since upstream's 1.7.0 its stats have six places and a small pill, so a list moves only
 # where the stats reach it: under a bar across the top, beside the full panel (as a list at
