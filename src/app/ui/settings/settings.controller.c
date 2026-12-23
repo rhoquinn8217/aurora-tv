@@ -9,6 +9,7 @@
 #include "lvgl/ext/lv_child_group.h"
 #include "lvgl/util/lv_app_utils.h"
 
+#include "util/bus.h"
 #include "util/user_event.h"
 #include "util/font.h"
 #include "util/i18n.h"
@@ -19,8 +20,15 @@
 
 #include "../launcher/launcher.controller.h"
 #include "panes/pref_obj.h"
+#include "ui/common/button_hint.h"
 #include "lvgl/input/lv_drv_sdl_key.h"
 #include "settings_card.h"
+
+#if TARGET_WEBOS
+#include <stdbool.h>
+extern bool SDL_webOSGetPanelResolution(int *width, int *height);
+extern bool SDL_webOSGetRefreshRate(int *rate);
+#endif
 
 typedef struct {
     const char *icon;
@@ -44,6 +52,8 @@ static const int entries_len = sizeof(entries) / sizeof(settings_entry_t);
 static void on_view_created(lv_fragment_t *self, lv_obj_t *view);
 
 static void on_destroy_view(lv_fragment_t *self, lv_obj_t *view);
+
+static void on_will_destroy_view(lv_fragment_t *self, lv_obj_t *view);
 
 static void on_entry_focus(lv_event_t *event);
 
@@ -103,6 +113,8 @@ static void stream_reconnect_confirm_cb(lv_event_t *e);
 
 static void locale_restart_confirm_cb(lv_event_t *e);
 
+static void backend_restart_confirm_cb(lv_event_t *e);
+
 static void settings_apply_locale_if_needed(settings_controller_t *controller);
 
 static void pane_child_added(lv_event_t *e);
@@ -157,6 +169,7 @@ const lv_fragment_class_t settings_controller_cls = {
         .constructor_cb = settings_controller_ctor,
         .create_obj_cb = settings_win_create,
         .obj_created_cb = on_view_created,
+        .obj_will_delete_cb = on_will_destroy_view,
         .obj_deleted_cb = on_destroy_view,
         .event_cb = on_event,
         .instance_size = sizeof(settings_controller_t),
@@ -167,6 +180,9 @@ static void settings_controller_ctor(lv_fragment_t *self, void *args) {
     settings_open_args_t *open = (settings_open_args_t *) args;
     fragment->app = open->app;
     fragment->launcher_host = open->launcher;
+    fragment->embedded = open->launcher != NULL || open->overlay;
+    fragment->closed_cb = open->closed_cb;
+    fragment->closed_userdata = open->closed_userdata;
     fragment->pane_mbox = NULL;
     fragment->pane_fragment = NULL;
     fragment->pane_popup_group = NULL;
@@ -195,7 +211,7 @@ static void settings_controller_ctor(lv_fragment_t *self, void *args) {
 static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     LV_UNUSED(view);
     settings_controller_t *controller = (settings_controller_t *) self;
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         on_launcher_embedded_view_created(controller);
         return;
     }
@@ -258,6 +274,18 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     }
 }
 
+static void on_will_destroy_view(lv_fragment_t *self, lv_obj_t *view) {
+    settings_controller_t *controller = (settings_controller_t *) self;
+    LV_UNUSED(view);
+    /* The inline pane is an unmanaged fragment inside this tree: delete it while its objects
+     * still exist. After the tree is gone, lv_fragment_del would touch freed objects (#86).
+     * Submenu rows in detail keep a fragment class in user_data, not a fragment. */
+    if (controller->embed_pane != NULL) {
+        lv_fragment_del(controller->embed_pane);
+        controller->embed_pane = NULL;
+    }
+}
+
 static void on_destroy_view(lv_fragment_t *self, lv_obj_t *view) {
     settings_controller_t *controller = (settings_controller_t *) self;
     LV_UNUSED(view);
@@ -267,25 +295,22 @@ static void on_destroy_view(lv_fragment_t *self, lv_obj_t *view) {
     }
     settings_save(app_configuration);
     settings_apply_locale_if_needed(controller);
+    /* Rebuilds the home grid once, and only if Game grid (or a reset) changed its layout. */
+    bus_pushevent(USER_LAUNCHER_GRID_CHANGED, NULL, NULL);
 
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         settings_close_pane_popup(controller);
-        if (controller->detail) {
-            uint32_t n = lv_obj_get_child_cnt(controller->detail);
-            for (uint32_t i = 0; i < n; i++) {
-                lv_obj_t *ch = lv_obj_get_child(controller->detail, i);
-                lv_fragment_t *pane = lv_obj_get_user_data(ch);
-                if (pane != NULL) {
-                    lv_fragment_del(pane);
-                }
-            }
-        }
         app_input_remove_modal_group(&controller->app->ui.input, controller->detail_group);
-        launcher_restore_nav_focus(controller->launcher_host);
+        if (controller->launcher_host) {
+            launcher_restore_nav_focus(controller->launcher_host);
+        }
         if (controller->detail_group) {
             lv_group_del(controller->detail_group);
         }
         lv_group_del(controller->nav_group);
+        if (controller->closed_cb != NULL) {
+            controller->closed_cb(controller->closed_userdata);
+        }
         return;
     }
     app_input_set_group(&controller->app->ui.input, NULL);
@@ -308,7 +333,7 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
     switch (code) {
         case USER_SIZE_CHANGED: {
             lv_obj_set_size(self->obj, ui->width, ui->height);
-            if (controller->launcher_host) {
+            if (controller->embedded) {
                 break;
             }
             bool mini = UI_IS_MINI(ui->width);
@@ -324,7 +349,7 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
 
 static void on_entry_focus(lv_event_t *event) {
     settings_controller_t *controller = event->user_data;
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         return;
     }
     if (controller->base.managed->destroying_obj) { return; }
@@ -347,7 +372,7 @@ static void on_entry_focus(lv_event_t *event) {
 }
 
 static void show_pane(settings_controller_t *controller, const lv_fragment_class_t *cls) {
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         settings_show_pane_popup(controller, cls);
         return;
     }
@@ -642,7 +667,7 @@ static void on_detail_key(lv_event_t *e) {
                 }
                 if (controller->pane_mbox != NULL &&
                     target == lv_msgbox_get_close_btn(controller->pane_mbox)) {
-                    settings_request_close_pane_popup(controller);
+                    /* This fork: not closed as Select goes down; its own click closes it as Select comes up. Why: ctmbridge/NOTES.md, "A Settings window's X closes as Select comes up". */
                     return;
                 }
                 if (lv_obj_check_type(target, &lv_textarea_class)) {
@@ -734,7 +759,7 @@ static void on_detail_key(lv_event_t *e) {
                 lv_event_stop_bubbling(e);
                 break;
             }
-            if (controller->launcher_host) {
+            if (controller->embedded) {
                 (void) settings_try_close(controller);
             } else {
                 detail_defocus(controller, e);
@@ -825,7 +850,7 @@ static void on_back_request(lv_event_t *e) {
     if (settings_close_dropdown_on_back(controller, target)) {
         return;
     }
-    if (controller->launcher_host) {
+    if (controller->embedded) {
         if (controller->pane_mbox != NULL) {
             settings_request_close_pane_popup(controller);
             return;
@@ -948,6 +973,11 @@ static bool detail_item_needs_lrkey(lv_obj_t *obj) {
 
 static void detail_defocus(settings_controller_t *controller, lv_event_t *e) {
     (void) e;
+    if (controller->embedded && controller->close_btn != NULL) {
+        lv_group_focus_obj(controller->close_btn);
+        lv_obj_add_state(controller->close_btn, LV_STATE_FOCUS_KEY);
+        return;
+    }
     lv_obj_t *detail_focused = lv_group_get_focused(controller->detail_group);
     if (detail_focused) {
         lv_event_send(detail_focused, LV_EVENT_DEFOCUSED, lv_indev_get_act());
@@ -999,6 +1029,16 @@ static bool settings_try_close(settings_controller_t *fragment) {
         return true;
     }
 #endif
+    if (fragment->needs_app_restart) {
+        static const char *btn_txts[] = {translatable("Later"), translatable("Restart app"), ""};
+        lv_obj_t *msgbox = lv_msgbox_create_i18n(NULL, NULL,
+                                                 locstr("Audio and video backend changes take effect after "
+                                                        "restarting the app. Restart now?"),
+                                                 btn_txts, false);
+        lv_obj_center(msgbox);
+        lv_obj_add_event_cb(msgbox, backend_restart_confirm_cb, LV_EVENT_VALUE_CHANGED, fragment);
+        return true;
+    }
     if (fragment->needs_stream_reconnect && fragment->app->session != NULL && session_is_streaming(fragment->app->session)) {
         static const char *btn_txts[] = {translatable("Later"), translatable("Reconnect streaming"), ""};
         lv_obj_t *msgbox =
@@ -1036,6 +1076,18 @@ static void locale_restart_confirm_cb(lv_event_t *e) {
     lv_msgbox_close_async(msgbox);
     fragment->needs_locale_reapply = false;
     i18n_setlocale(app_configuration->language);
+    settings_finish_close(fragment);
+    if (restart) {
+        app_request_exit();
+    }
+}
+
+static void backend_restart_confirm_cb(lv_event_t *e) {
+    settings_controller_t *fragment = lv_event_get_user_data(e);
+    lv_obj_t *msgbox = lv_event_get_current_target(e);
+    const bool restart = lv_msgbox_get_active_btn(msgbox) == 1;
+    lv_msgbox_close_async(msgbox);
+    fragment->needs_app_restart = false;
     settings_finish_close(fragment);
     if (restart) {
         app_request_exit();
@@ -1128,6 +1180,7 @@ static bool settings_close_dropdown_on_back(settings_controller_t *c, lv_obj_t *
     }
     c->active_dropdown = NULL;
     c->suppress_pane_back = true;
+    c->suppress_pane_back_tick = lv_tick_get();
     if (lv_dropdown_is_open(dropdown)) {
         lv_dropdown_close(dropdown);
     }
@@ -1309,7 +1362,7 @@ static void embed_pane_mbox_delete_cb(lv_event_t *e) {
     }
     settings_pane_fragment_destroy(c);
     c->pane_mbox = NULL;
-    if (c->launcher_host && c->detail_group != NULL) {
+    if (c->embedded && c->detail_group != NULL) {
         app_input_set_group(&c->app->ui.input, c->detail_group);
         lv_sdl_key_input_release_key(c->app->ui.input.key.indev);
         lv_obj_t *focused = lv_group_get_focused(c->detail_group);
@@ -1330,7 +1383,12 @@ static void settings_close_pane_popup_async_cb(void *user_data) {
     }
     if (c->suppress_pane_back) {
         c->suppress_pane_back = false;
-        return;
+        /* Swallow only the close that rode on the same Back press that shut a dropdown.
+         * Usually nothing follows (the dropdown stops the event), and a stale flag used
+         * to eat the next real close: X / Back had to be pressed twice. */
+        if (lv_tick_elaps(c->suppress_pane_back_tick) < 100) {
+            return;
+        }
     }
     lv_obj_t *mbox = c->pane_mbox;
     c->pane_mbox = NULL;
@@ -1658,8 +1716,8 @@ static lv_obj_t *embed_add_submenu_row(lv_obj_t *parent, settings_controller_t *
                                        const lv_fragment_class_t *cls) {
     lv_obj_t *btn = lv_btn_create(parent);
     lv_obj_set_width(btn, LV_PCT(100));
-    lv_obj_set_height(btn, LV_DPX(72));
-    lv_obj_set_style_pad_hor(btn, LV_DPX(12), 0);
+    lv_obj_set_height(btn, PREF_ROW_HEIGHT);
+    lv_obj_set_style_pad_hor(btn, LV_DPX(16), 0);
     lv_obj_set_style_pad_ver(btn, 0, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_FOCUS_KEY);
@@ -1690,7 +1748,8 @@ static lv_obj_t *embed_add_submenu_row(lv_obj_t *parent, settings_controller_t *
     lv_obj_align(lab, LV_ALIGN_LEFT_MID, text_x, 0);
 
     lv_obj_t *chev = lv_label_create(btn);
-    lv_label_set_text_static(chev, LV_SYMBOL_RIGHT);
+    lv_label_set_text_static(chev, MAT_SYMBOL_CHEVRON_RIGHT);
+    lv_obj_set_style_text_font(chev, lv_theme_moonlight_get_iconfont_normal(btn), 0);
     lv_obj_set_style_text_color(chev, ml_color_hex(ML_COLOR_TEXT_MUTED), 0);
     lv_obj_align(chev, LV_ALIGN_RIGHT_MID, 0, 0);
     return btn;
@@ -1706,7 +1765,10 @@ static void on_launcher_embedded_view_created(settings_controller_t *controller)
     lv_obj_add_event_cb(controller->detail, on_back_request, LV_EVENT_CANCEL, controller);
     lv_obj_add_event_cb(controller->detail, on_detail_key, LV_EVENT_KEY, controller);
 
-    lv_group_add_obj(controller->nav_group, controller->close_btn);
+    /* detail_group is pushed as the modal group, and a modal group always wins over
+     * app_input_set_group. The close button lives in it too (first, so Up from the first
+     * setting reaches it); in nav_group it only looked focused while OK went to the list. */
+    lv_group_add_obj(controller->detail_group, controller->close_btn);
     lv_obj_add_event_cb(controller->close_btn, embed_cancel_cb, LV_EVENT_CANCEL, controller);
 
     /* Main stream settings inline (punktfunk-style single list). */
@@ -1719,6 +1781,7 @@ static void on_launcher_embedded_view_created(settings_controller_t *controller)
     lv_fragment_t *pane = lv_fragment_create(&settings_pane_basic_cls, controller);
     lv_fragment_create_obj(pane, section);
     lv_obj_set_user_data(section, pane);
+    controller->embed_pane = pane;
     embed_popup_attach_key_handlers(section, controller);
     embed_popup_add_objs_recursive(section, controller->detail_group);
 
@@ -1751,7 +1814,8 @@ lv_obj_t *settings_launcher_embedded_create(lv_fragment_t *self, lv_obj_t *paren
     lv_obj_remove_style_all(backdrop);
     lv_obj_set_size(backdrop, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(backdrop, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(backdrop, LV_OPA_60, 0);
+    /* Over the running game keep more of it visible; the launcher behind is only decoration. */
+    lv_obj_set_style_bg_opa(backdrop, c->launcher_host ? LV_OPA_60 : LV_OPA_40, 0);
     lv_obj_add_flag(backdrop, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(backdrop, embed_backdrop_cb, LV_EVENT_CLICKED, c);
     lv_obj_add_event_cb(backdrop, embed_cancel_cb, LV_EVENT_CANCEL, c);
@@ -1841,6 +1905,20 @@ lv_obj_t *settings_launcher_embedded_create(lv_fragment_t *self, lv_obj_t *paren
     lv_obj_set_style_bg_color(scroll, ml_color_hex(ML_COLOR_TEXT_MUTED), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(scroll, LV_OPA_50, LV_PART_SCROLLBAR);
     lv_obj_set_style_pad_right(scroll, LV_DPX(4), LV_PART_SCROLLBAR);
+
+    lv_obj_t *footer = lv_obj_create(panel);
+    lv_obj_remove_style_all(footer);
+    lv_obj_set_size(footer, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(footer, LV_DPX(24), 0);
+    lv_obj_set_style_pad_ver(footer, LV_DPX(10), 0);
+    lv_obj_set_style_border_side(footer, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(footer, LV_DPX(1), 0);
+    lv_obj_set_style_border_color(footer, ml_color_hex(ML_COLOR_BORDER), 0);
+    lv_obj_clear_flag(footer, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *hints = button_hint_bar_create(footer);
+    button_hint_bar_add(hints, UI_BUTTON_A, locstr("Select"));
+    button_hint_bar_add(hints, UI_BUTTON_B, c->launcher_host ? locstr("Close") : locstr("Return to game"));
+    lv_obj_align(hints, LV_ALIGN_RIGHT_MID, 0, 0);
 
     return backdrop;
 }

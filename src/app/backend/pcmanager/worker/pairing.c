@@ -19,6 +19,7 @@ int worker_pairing(worker_context_t *context) {
     gs_set_timeout(client, 60);
     /* This fork: a Cancel cuts the wait for the PIN short (pair_cancel.h). */
     pair_cancel_watch(client, context->userdata);
+    gs_set_device_name(client, app_gs_device_name(context->app));
     int ret = gs_pair(client, server, context->arg1);
     pair_cancel_unwatch(client);
     gs_destroy(client);

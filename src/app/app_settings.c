@@ -1,12 +1,15 @@
 #include "app_settings.h"
 #include "config.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 
 #include <ini.h>
 
+#include "logging.h"
 #include "util/ini_ext.h"
 #include "util/nullable.h"
 #include "util/path.h"
@@ -28,9 +31,13 @@ static int indexed_setting_parse(const char *value, const char *const values[], 
 
 static int settings_parse(app_settings_t *config, const char *section, const char *name, const char *value);
 
+static void settings_migrate_legacy_ini(const app_settings_t *config);
+
 static void set_string(char **field, const char *value);
 
 static void set_int(int *field, const char *value);
+
+static void set_picture_offset(int *field, const char *value, int limit);
 
 #define SETTINGS_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
@@ -154,6 +161,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     set_string(&config->decoder, "auto");
     config->audio_device = NULL;
     config->sops = true;
+    config->wol_keep_retrying = false;
     config->localaudio = false;
     config->fullscreen = true;
     if (!config->fullscreen) {
@@ -177,11 +185,13 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->force_10bit = false;
     config->force_full_color_range = false;
     config->report_gamepad_battery = true;
+    config->dualsense_audio = true;
     config->hevc = true;
     config->av1 = false;
     config->hevc_sliced_frames = false;
     config->idr_refresh_interval_ms = 0;
     config->render_queue_frames = 0;
+    config->audio_lead_ms = 20;
     config->show_stats_on_start = false;
     config->show_stats_compact = false;
     config->show_logs = false;
@@ -194,16 +204,27 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     /* This fork: the stream boost is a setting. Why: ctmbridge/NOTES.md, "Stream boost". */
     config->stream_priority = true;
 
+    config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+    config->keyboard_layout = KEYBOARD_LAYOUT_US;
+    config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;   /* This fork: Auto by default; see ui/common/pad_hint.h. */
+    config->picture_brightness = 0;
+    config->picture_contrast = 0;
+    config->picture_saturation = 0;
+    config->picture_temperature = 0;
+    config->custom_shortcuts_count = 0;
 #if defined(TARGET_WEBOS)
     /* Home/Win need KEYS_HOME; default capture on so Meta reaches the host too. */
     config->syskey_capture = true;
+    config->home_key_to_host = false;
+    config->block_tv_app_keys = false;
+    config->audio_sequential_pts = true;
     /* Auto pairs audio with the video module (SMP/NDL). */
     set_string(&config->audio_backend, "auto");
     settings_apply_ntsc_preset_refresh(config, config->stream.fps);
 #endif
 
     config->conf_dir = conf_dir;
-    config->ini_path = path_join(conf_dir, CONF_NAME_MOONLIGHT);
+    config->ini_path = path_join(conf_dir, CONF_NAME_SETTINGS);
     config->condb_path = path_join(conf_dir, "gamecontrollerdb.txt");
     config->key_dir = path_join(conf_dir, "key");
 }
@@ -217,17 +238,14 @@ void settings_restore_defaults(app_settings_t *config) {
 }
 
 bool settings_read(app_settings_t *config) {
+    settings_migrate_legacy_ini(config);
     int ret = ini_parse(config->ini_path, (ini_handler) settings_parse, config);
     if (ret == 0) {
         settings_reconcile_refresh_rate(config);
     }
-#if defined(TARGET_WEBOS)
-    /* Older builds forced Pulse (silent LFE). Pair audio with video again. */
-    if (config->audio_backend == NULL || config->audio_backend[0] == '\0' ||
-        strcmp(config->audio_backend, "pulse") == 0) {
+    if (config->audio_backend == NULL || config->audio_backend[0] == '\0') {
         set_string(&config->audio_backend, "auto");
     }
-#endif
     return ret == 0;
 }
 
@@ -243,6 +261,13 @@ bool settings_save(app_settings_t *config) {
     ini_write_string(fp, "language", config->language);
     ini_write_bool(fp, "fullscreen", config->fullscreen);
     ini_write_int(fp, "debug_level", config->debug_level);
+    ini_write_int(fp, "launcher_grid_rows", config->launcher_grid_rows);
+    ini_write_int(fp, "keyboard_layout", config->keyboard_layout);
+    ini_write_int(fp, "controller_glyphs", config->controller_glyphs);
+    ini_write_int(fp, "picture_brightness", config->picture_brightness);
+    ini_write_int(fp, "picture_contrast", config->picture_contrast);
+    ini_write_int(fp, "picture_saturation", config->picture_saturation);
+    ini_write_int(fp, "picture_temperature", config->picture_temperature);
 
     ini_write_section(fp, "streaming");
     ini_write_int(fp, "width", config->stream.width);
@@ -256,6 +281,7 @@ bool settings_save(app_settings_t *config) {
 
     ini_write_section(fp, "host");
     ini_write_bool(fp, "sops", config->sops);
+    ini_write_bool(fp, "wol_keep_retrying", config->wol_keep_retrying);
     ini_write_bool(fp, "localaudio", config->localaudio);
     ini_write_bool(fp, "quitappafter", config->quitappafter);
     ini_write_bool(fp, "autoresume", config->autoresume);
@@ -278,7 +304,10 @@ bool settings_save(app_settings_t *config) {
     ini_write_bool(fp, "swap_abxy", config->swap_abxy);
     ini_write_int(fp, "stick_deadzone", config->stick_deadzone);
     ini_write_bool(fp, "syskey_capture", config->syskey_capture);
+    ini_write_bool(fp, "home_key_to_host", config->home_key_to_host);
+    ini_write_bool(fp, "block_tv_app_keys", config->block_tv_app_keys);
     ini_write_bool(fp, "report_gamepad_battery", config->report_gamepad_battery);
+    ini_write_bool(fp, "dualsense_audio", config->dualsense_audio);
 
     ini_write_section(fp, "video");
     ini_write_string(fp, "decoder", config->decoder);
@@ -300,11 +329,24 @@ bool settings_save(app_settings_t *config) {
     ini_write_bool(fp, "stream_priority", config->stream_priority);
 
     ini_write_section(fp, "audio");
-    ini_write_string(fp, "backend", config->audio_backend);
+    ini_write_string(fp, "audio_module", config->audio_backend);
+    ini_write_int(fp, "audio_lead_ms", config->audio_lead_ms);
+    ini_write_int(fp, "surround_51_mode", config->surround_51_mode);
+    ini_write_bool(fp, "audio_sequential_pts", config->audio_sequential_pts);
     if (config->audio_device && config->audio_device[0]) {
         ini_write_string(fp, "device", config->audio_device);
     }
     ini_write_string(fp, "surround", serialize_audio_config(config->stream.audioConfiguration));
+
+    if (config->custom_shortcuts_count > 0) {
+        ini_write_section(fp, "shortcuts");
+        for (int i = 0; i < config->custom_shortcuts_count; i++) {
+            char key[16], value[SHORTCUT_NAME_MAX + 64];
+            snprintf(key, sizeof(key), "shortcut%d", i);
+            shortcut_format(&config->custom_shortcuts[i], value, sizeof(value));
+            ini_write_string(fp, key, value);
+        }
+    }
 
     if (!config->fullscreen) {
         ini_write_section(fp, "window");
@@ -335,6 +377,17 @@ int settings_optimal_bitrate(const SS4S_VideoCapabilities *capabilities, int w, 
     (void) h;
     (void) fps;
     return BITRATE_300_MBPS;
+}
+
+int settings_bitrate_for_link(double link_mbps) {
+    double kbps = link_mbps * 800.0;
+    if (!(kbps >= SETTINGS_BITRATE_MIN_KBPS)) {
+        return SETTINGS_BITRATE_MIN_KBPS;
+    }
+    if (kbps >= SETTINGS_BITRATE_MAX_KBPS) {
+        return SETTINGS_BITRATE_MAX_KBPS;
+    }
+    return (int) kbps / 1000 * 1000;
 }
 
 
@@ -489,15 +542,28 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         /* Legacy keys ignored (removed from settings). */
     } else if (INI_FULL_MATCH("video", "force_full_color_range")) {
         config->force_full_color_range = INI_IS_TRUE(value);
+    } else if (INI_FULL_MATCH("video", "cadence_pacing")) {
+        /* Retired: C5 NDL HEVC ignores future PTS, so host-clock pacing changed nothing. */
+    } else if (INI_FULL_MATCH("video", "frame_drop_threshold")) {
+        /* Retired (#101): the C5 render queue never reaches the threshold, 4K120 delay unchanged. */
     } else if (INI_FULL_MATCH("video", "render_queue_frames")) {
         /* Retired V-Sync queue: keep 0 so old ini files cannot re-enable it. */
         config->render_queue_frames = 0;
     } else if (INI_FULL_MATCH("audio", "surround_pcm")) {
-        /* Legacy: ignored; webOS 5.1 uses host surroundParams + NDL Opus passthrough. */
+        /* Legacy bool (default true in v1.2.x, wrong speakers): ignored; see surround_51_mode. */
+    } else if (INI_FULL_MATCH("audio", "audio_sequential_pts")) {
+        config->audio_sequential_pts = INI_IS_TRUE(value);
+    } else if (INI_FULL_MATCH("audio", "surround_51_mode")) {
+        set_int(&config->surround_51_mode, value);
+        if (config->surround_51_mode < SURROUND_51_PASSTHROUGH || config->surround_51_mode > SURROUND_51_PCM) {
+            config->surround_51_mode = SURROUND_51_PASSTHROUGH;
+        }
     } else if (INI_NAME_MATCH("surround")) {
         config->stream.audioConfiguration = parse_audio_config(value);
     } else if (INI_NAME_MATCH("sops")) {
         config->sops = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("wol_keep_retrying")) {
+        config->wol_keep_retrying = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("localaudio")) {
         config->localaudio = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("quitappafter")) {
@@ -538,14 +604,34 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         }
     } else if (INI_NAME_MATCH("swap_abxy")) {
         config->swap_abxy = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("dualsense_audio")) {
+        config->dualsense_audio = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("report_gamepad_battery")) {
         config->report_gamepad_battery = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("syskey_capture")) {
         config->syskey_capture = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("home_key_to_host")) {
+        config->home_key_to_host = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("block_tv_app_keys")) {
+        config->block_tv_app_keys = INI_IS_TRUE(value);
     } else if (INI_FULL_MATCH("video", "decoder")) {
         set_string(&config->decoder, value);
     } else if (INI_FULL_MATCH("audio", "backend")) {
+#if defined(TARGET_WEBOS)
+        /* Legacy key: older builds forced Pulse (silent LFE), so it never reflects a user
+         * choice. Pair audio with video again; explicit choices live in audio_module. */
+        if (strcmp(value, "pulse") == 0) {
+            value = "auto";
+        }
+#endif
         set_string(&config->audio_backend, value);
+    } else if (INI_FULL_MATCH("audio", "audio_module")) {
+        set_string(&config->audio_backend, value);
+    } else if (INI_FULL_MATCH("audio", "audio_lead_ms")) {
+        set_int(&config->audio_lead_ms, value);
+        if (config->audio_lead_ms < 0 || config->audio_lead_ms > 150) {
+            config->audio_lead_ms = 20;
+        }
     } else if (INI_FULL_MATCH("audio", "device")) {
         set_string(&config->audio_device, value);
     } else if (INI_NAME_MATCH("language")) {
@@ -558,6 +644,37 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
 #endif
     } else if (INI_NAME_MATCH("debug_level")) {
         set_int(&config->debug_level, value);
+    } else if (INI_NAME_MATCH("launcher_grid_rows")) {
+        set_int(&config->launcher_grid_rows, value);
+        if (config->launcher_grid_rows < LAUNCHER_GRID_ROWS_MIN ||
+            config->launcher_grid_rows > LAUNCHER_GRID_ROWS_MAX) {
+            config->launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+        }
+    } else if (INI_NAME_MATCH("keyboard_layout")) {
+        set_int(&config->keyboard_layout, value);
+        if (config->keyboard_layout < 0 || config->keyboard_layout >= KEYBOARD_LAYOUT_COUNT) {
+            config->keyboard_layout = KEYBOARD_LAYOUT_US;
+        }
+    } else if (INI_NAME_MATCH("controller_glyphs")) {
+        set_int(&config->controller_glyphs, value);
+        if (config->controller_glyphs < 0 || config->controller_glyphs >= CONTROLLER_GLYPHS_COUNT) {
+            config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;   /* This fork: the default. */
+        }
+    } else if (INI_NAME_MATCH("picture_brightness")) {
+        set_picture_offset(&config->picture_brightness, value, PICTURE_BRIGHTNESS_LIMIT);
+    } else if (INI_NAME_MATCH("picture_contrast")) {
+        set_picture_offset(&config->picture_contrast, value, PICTURE_CONTRAST_LIMIT);
+    } else if (INI_NAME_MATCH("picture_saturation")) {
+        set_picture_offset(&config->picture_saturation, value, PICTURE_SATURATION_LIMIT);
+    } else if (INI_NAME_MATCH("picture_temperature")) {
+        set_picture_offset(&config->picture_temperature, value, PICTURE_TEMPERATURE_LIMIT);
+    } else if (strcmp(section, "shortcuts") == 0 && strncmp(name, "shortcut", 8) == 0) {
+        if (config->custom_shortcuts_count < SHORTCUTS_CUSTOM_MAX &&
+            shortcut_parse(&config->custom_shortcuts[config->custom_shortcuts_count], value)) {
+            config->custom_shortcuts_count++;
+        } else {
+            commons_log_warn("Settings", "Ignoring shortcut %s = %s", name, value);
+        }
     } else if (INI_FULL_MATCH("window", "x")) {
         set_int(&config->window_state.x, value);
     } else if (INI_FULL_MATCH("window", "y")) {
@@ -568,6 +685,24 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         set_int(&config->window_state.h, value);
     }
     return 1;
+}
+
+/* Builds before the Aurora rename kept settings in moonlight.ini. Move that file to
+ * aurora.ini the first time, so an upgrade keeps them. Once aurora.ini exists a
+ * leftover moonlight.ini is never read again. */
+static void settings_migrate_legacy_ini(const app_settings_t *config) {
+    /* Only when aurora.ini is known to be missing: rename() would overwrite it. */
+    if (access(config->ini_path, F_OK) == 0 || errno != ENOENT) {
+        return;
+    }
+    char *legacy_path = path_join(config->conf_dir, CONF_NAME_LEGACY_SETTINGS);
+    if (rename(legacy_path, config->ini_path) == 0) {
+        commons_log_info("Settings", "Moved %s to %s", legacy_path, config->ini_path);
+    } else if (errno != ENOENT) {
+        commons_log_warn("Settings", "Failed to move %s to %s: %s", legacy_path, config->ini_path,
+                         strerror(errno));
+    }
+    free(legacy_path);
 }
 
 static void set_string(char **field, const char *value) {
@@ -587,4 +722,10 @@ static void set_int(int *field, const char *value) {
         return;
     }
     *field = val;
+}
+static void set_picture_offset(int *field, const char *value, int limit) {
+    set_int(field, value);
+    if (*field < -limit || *field > limit) {
+        *field = 0;
+    }
 }

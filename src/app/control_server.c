@@ -35,6 +35,7 @@
 #include "ui/launcher/stream_actions.h"   /* an app's name, by id */
 #include "ui/streaming/streaming.controller.h"
 #include "ui/streaming/bridge_prompt.h"
+#include "ui/streaming/bridge_overlay.h"
 #include "ui/streaming/ctm_panel.h"
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/keyboard_place.h"
@@ -45,6 +46,7 @@
 #include "input/bridge_override.h"
 #include "input/bridge_keyboard.h"
 #include "input/tv_cursor.h"
+#include "input/host_pointer.h"
 #include "input/mouse_seen.h"
 #include "input/webos_popup.h"
 #include "input/bt_pairing.h"
@@ -147,7 +149,7 @@ static void cmd_help(control_job_t *job)
                "open-config             ask the host for its settings window, as the overlay's DS5-USBIP button does\n"
                "set <name> <on|off>     a switch, without the remote: boost, light, rumble, tone, vmouse\n"
                "prompt [ok|dismiss]     the question a bridge raises: is it up, or answer it without a hand\n"
-               "ui                      what is open on the screen: overlay, its keyboard, the panel, the align bar\n"
+               "ui                      what is open on the screen: overlay, its keyboard, the panel, the align bar; the Stats card's state\n"
                "numpad [ps|xbox|auto]   the controller at a locked Windows: numpad open or closed, where, whose marks, keys typed (a count)\n"
                "uac [0|1|2|auto]        a User Account Control prompt: what DS5-USBIP says, what the controls are up for; 1 or 2 fakes one\n"
                "desktop [on|off|legend|cursor] Desktop Mode: its switch, controls, question, list, Alt; on|off as its button, legend as a two-finger press or Share, cursor as L3\n"
@@ -157,7 +159,8 @@ static void cmd_help(control_job_t *job)
                "                        (Shift for capitals, ':' and '_'); letters, digits and . - _ : [ ]; not once a stream is up\n"
                "host [<host>]           the launcher's host: which it shows, or pick one (a uuid or part of its name)\n"
                "input                   the stream's live input state: Virtual Mouse, the touchpad and the rest\n"
-               "keys                    key events counted since the app started: the TV's keyboard grab, and webOS\n"
+               "keys                    key events counted since the app started: the TV's keyboard grab, and webOS;\n"
+               "                        SDL's repeats, its last key (scancode/key/down or up/window) and the keys it holds\n"
                "popup                   a webOS pop-up over the app: is one up, the remote's node, keys sent as the remote\n"
                "remote <key>            a remote key into a webOS pop-up: up down left right ok back, or its number;\n"
                "                        refused unless a pop-up has the focus, so it never reaches the app\n"
@@ -170,12 +173,13 @@ static void cmd_help(control_job_t *job)
                "cursor align            open the bar that aligns the TV cursor, as Ctrl+Alt+Shift+A does\n"
                "cursor sharp|regular    the drop or webOS's own pointer, and saved, as Ctrl+Alt+Shift+C does\n"
                "cursor warp|nudge <x> <y>, cursor where  a test: webOS's pointer to a point, or moved as a mouse; where SDL has it\n"
+               "cursor host <dx> <dy> <buttons> [<wheel>]  a test: a message as DS5-USBIP's \"Use TV cursor\" sends it\n"
                "shot [name]             the app's own screen (never the stream's picture) to logs/, as a .bmp\n"
                "crash                   the crash recorder: armed or not, and where its record goes\n"
                "crash test|thread       crash the app on purpose, on its own loop or on a thread, to prove it\n"
                "bt <method> [json]      one call to the TV's Bluetooth controller service, and its answer\n"
                "                        (getPairedDeviceLists, requestDiscovery, cancelDiscovery and the rest)\n"
-               "bt panel [stream|close] the Bluetooth controllers panel: in the middle, on the right, or closed\n"
+               "bt panel [stream|close] the Bluetooth Devices page: over the dashboard, over a stream, or closed\n"
                "bt state                what the panel shows: the TV's devices, the search, the status line\n"
                "bt refresh | search on|off | forget <address>|all   what the panel's buttons do\n"
                "<device> is its number, its node, its vid:pid, or part of its name; <n> is from groups\n");
@@ -331,7 +335,7 @@ static void cmd_prompt(control_job_t *job, const char *args)
  * (2026-10-17), where until then only a person looking at the TV could. */
 static void cmd_ui(control_job_t *job)
 {
-    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s\n",
+    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s\n",
           streaming_overlay_shown() ? "open" : "closed",
           streaming_soft_keyboard_shown() ? "open" : "closed",
           streaming_stats_shown() ? "shown" : "hidden",
@@ -339,20 +343,22 @@ static void cmd_ui(control_job_t *job)
           bridge_prompt_shown() ? "up" : "down",
           cursor_align_shown() ? "open" : "closed",
           tv_cursor_drawn() ? "drawn" : "hidden",
-          s_app->session != NULL ? "active" : "idle");
+          s_app->session != NULL ? "active" : "idle",
+          bridge_overlay_stats_card());
 }
 
 /* What the screen shows over a locked Windows (ui/streaming/lock_numpad.h), and a
  * count of what was typed, never what. `ps`, `xbox` or `auto` sets whose marks it
  * draws, for a picture of the set not in hand; not saved. `hide` (or `close`, its old
- * name) does what a click on the Hide button does: the list hidden. `ok` and `cancel`
+ * name) does what a click on the list's pin does (its Hide button's until 2026-12-18): the
+ * list hidden; `hide=` in the reply says whether the pin is up. `ok` and `cancel`
  * answer the question Options held 2 s raises, as its buttons do; OK turns these
  * controls off until the next lock or prompt, or Desktop Mode off. */
 static void cmd_numpad(control_job_t *job, const char *args)
 {
     if (args != NULL && (strcasecmp(args, "hide") == 0 || strcasecmp(args, "close") == 0)) {
         if (!lock_numpad_hide_up()) {
-            reply(job, "ERR the Hide button is not up\n");
+            reply(job, "ERR the list's pin is not up\n");
             return;
         }
         lock_numpad_hide_click();
@@ -584,6 +590,24 @@ static void cmd_cursor(control_job_t *job, const char *args)
         reply(job, "OK SDL's mouse %d,%d in the window, %d,%d global\n", px, py, gx, gy);
         return;
     }
+    /* ⭐ A TEST of a bridged device's mouse binding on the TV cursor (input/host_pointer.h):
+     * one message as DS5-USBIP sends it, the buttons as every one held now (1 left, 2 right,
+     * 4 middle), handed on at the loop's next pass. A click is a press and then a release. */
+    if (strncasecmp(args, "host ", 5) == 0) {
+        int dx = 0, dy = 0, wheel = 0;
+        unsigned buttons = 0;
+        if (sscanf(args + 5, "%d %d %u %d", &dx, &dy, &buttons, &wheel) < 3) {
+            reply(job, "ERR usage: cursor host <dx> <dy> <buttons> [<wheel>], the host's pixels, buttons 1 left 2 right 4 middle\n");
+            return;
+        }
+        if (!host_pointer_inject(dx, dy, buttons, wheel)) {
+            reply(job, "ERR not taken: no room for it, or not on webOS\n");
+            return;
+        }
+        reply(job, "OK queued %d,%d buttons %u wheel %d: handed on at the loop's next pass (`cursor` for the counts)\n",
+              dx, dy, buttons, wheel);
+        return;
+    }
     if (strcasecmp(args, "align") == 0) {
         cursor_align_request();
         reply(job, "OK the align bar is asked for: it opens on the interface's next pass, or says why not\n");
@@ -615,7 +639,10 @@ static void cmd_cursor(control_job_t *job, const char *args)
     }
     char line[224];
     tv_cursor_describe(line, sizeof line);
-    reply(job, "OK %s\n", line);
+    /* ⓘ And what DS5-USBIP's "Use TV cursor" has sent (input/host_pointer.h). */
+    char host[96];
+    host_pointer_describe(host, sizeof host);
+    reply(job, "OK %s %s\n", line, host);
 }
 
 static void cmd_shot(control_job_t *job, const char *args)
@@ -872,7 +899,7 @@ static void cmd_type(control_job_t *job, const char *args)
  * whether webOS hands a keyboard's keys to the app at all. */
 static void cmd_keys(control_job_t *job)
 {
-    char counts[160];
+    char counts[320];
     bridge_keyboard_counts(counts, sizeof counts);
     reply(job, "OK %s\n", counts);
 }

@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "unity.h"
 #include "app_settings.h"
+#include "util/path.h"
 #include "uuidstr.h"
 
 #ifndef FIXTURES_PATH_PREFIX
@@ -105,10 +108,19 @@ void testSyncRefreshRate() {
     TEST_ASSERT_EQUAL_INT(60, settings.stream.fps);
     TEST_ASSERT_EQUAL_INT(5994, settings.client_refresh_rate_x100);
 #else
-    settings.stream.fps = 119;
+    /* What the Custom FPS dialog stores for 119.88: rounded fps plus the exact rate. */
+    settings.stream.fps = 120;
     settings.client_refresh_rate_x100 = 11988;
     settings_sync_refresh_rate(&settings);
     TEST_ASSERT_EQUAL_INT(120, settings.stream.fps);
+    TEST_ASSERT_EQUAL_INT(11988, settings.client_refresh_rate_x100);
+    /* stream.fps wins, as in settings_reconcile_refresh_rate: a rate that rounds to
+     * another fps is dropped instead of moving fps. */
+    settings.stream.fps = 119;
+    settings.client_refresh_rate_x100 = 11988;
+    settings_sync_refresh_rate(&settings);
+    TEST_ASSERT_EQUAL_INT(119, settings.stream.fps);
+    TEST_ASSERT_EQUAL_INT(0, settings.client_refresh_rate_x100);
 #endif
 }
 
@@ -206,6 +218,85 @@ void testIdrRefreshIntervalMsDefaultAndClamp() {
     settings.ini_path = ini_backup;
 }
 
+static void write_file(const char *path, const char *content) {
+    FILE *fp = fopen(path, "w");
+    TEST_ASSERT_NOT_NULL(fp);
+    fputs(content, fp);
+    fclose(fp);
+}
+
+void testLauncherGridRowsDefaultRoundTripAndRange() {
+    TEST_ASSERT_EQUAL_INT(LAUNCHER_GRID_ROWS_DEFAULT, settings.launcher_grid_rows);
+
+    char *ini_backup = settings.ini_path;
+    settings.ini_path = "settings_grid_tmp.ini";
+    settings.launcher_grid_rows = 1;
+    TEST_ASSERT_TRUE(settings_save(&settings));
+    settings.launcher_grid_rows = LAUNCHER_GRID_ROWS_DEFAULT;
+    TEST_ASSERT_TRUE(settings_read(&settings));
+    TEST_ASSERT_EQUAL_INT(1, settings.launcher_grid_rows);
+
+    /* A hand-edited value outside 1..3 falls back to the default 8 × 3 layout. */
+    const char *const out_of_range[] = {"0", "4", "-2", "abc"};
+    for (size_t i = 0; i < sizeof(out_of_range) / sizeof(out_of_range[0]); i++) {
+        char line[64];
+        snprintf(line, sizeof(line), "launcher_grid_rows = %s\n", out_of_range[i]);
+        write_file(settings.ini_path, line);
+        settings.launcher_grid_rows = 2;
+        TEST_ASSERT_TRUE(settings_read(&settings));
+        TEST_ASSERT_EQUAL_INT(LAUNCHER_GRID_ROWS_DEFAULT, settings.launcher_grid_rows);
+    }
+    remove(settings.ini_path);
+    settings.ini_path = ini_backup;
+}
+
+/* Creates the (per-test) config dir holding a moonlight.ini; returns its path. */
+static char *make_legacy_ini(const char *content) {
+    TEST_ASSERT_EQUAL_INT(0, mkdir(settings.conf_dir, 0700));
+    char *legacy = path_join(settings.conf_dir, CONF_NAME_LEGACY_SETTINGS);
+    write_file(legacy, content);
+    return legacy;
+}
+
+void testMigratesLegacyMoonlightIni() {
+    char *legacy = make_legacy_ini("[input]\ntouchpad_speed = 150\n");
+
+    TEST_ASSERT_TRUE(settings_read(&settings));
+    TEST_ASSERT_EQUAL_INT(150, settings.touchpad_speed);
+    /* Moved, not copied: later starts only ever read aurora.ini. */
+    TEST_ASSERT_EQUAL_INT(0, access(settings.ini_path, F_OK));
+    TEST_ASSERT_NOT_EQUAL(0, access(legacy, F_OK));
+
+    remove(settings.ini_path);
+    rmdir(settings.conf_dir);
+    free(legacy);
+}
+
+void testAuroraIniWinsOverLegacyMoonlightIni() {
+    char *legacy = make_legacy_ini("[input]\ntouchpad_speed = 150\n");
+    write_file(settings.ini_path, "[input]\ntouchpad_speed = 60\n");
+
+    TEST_ASSERT_TRUE(settings_read(&settings));
+    TEST_ASSERT_EQUAL_INT(60, settings.touchpad_speed);
+    TEST_ASSERT_EQUAL_INT(0, access(legacy, F_OK));
+
+    remove(legacy);
+    remove(settings.ini_path);
+    rmdir(settings.conf_dir);
+    free(legacy);
+}
+
+void testBitrateForLink() {
+    // 80% of the link, rounded down to the slider's whole Mbps.
+    TEST_ASSERT_EQUAL_INT(80000, settings_bitrate_for_link(100.0));
+    TEST_ASSERT_EQUAL_INT(37000, settings_bitrate_for_link(47.3));
+    // Within the slider's range, also for a probe that measured nothing.
+    TEST_ASSERT_EQUAL_INT(SETTINGS_BITRATE_MIN_KBPS, settings_bitrate_for_link(3.0));
+    TEST_ASSERT_EQUAL_INT(SETTINGS_BITRATE_MIN_KBPS, settings_bitrate_for_link(0.0));
+    TEST_ASSERT_EQUAL_INT(SETTINGS_BITRATE_MIN_KBPS, settings_bitrate_for_link(-1.0));
+    TEST_ASSERT_EQUAL_INT(SETTINGS_BITRATE_MAX_KBPS, settings_bitrate_for_link(940.0));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(testReadINI);
@@ -217,5 +308,9 @@ int main() {
     RUN_TEST(testNtscRefreshRateMapping);
     RUN_TEST(testDefaultNtscAndSmoothFlags);
     RUN_TEST(testIdrRefreshIntervalMsDefaultAndClamp);
+    RUN_TEST(testLauncherGridRowsDefaultRoundTripAndRange);
+    RUN_TEST(testMigratesLegacyMoonlightIni);
+    RUN_TEST(testAuroraIniWinsOverLegacyMoonlightIni);
+    RUN_TEST(testBitrateForLink);
     return UNITY_END();
 }

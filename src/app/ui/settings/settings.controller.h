@@ -19,6 +19,11 @@ typedef struct app_t app_t;
 typedef struct settings_open_args_t {
     app_t *app;
     struct launcher_fragment_t *launcher;
+    /** Card over the running stream (no launcher): same layout as the launcher overlay. */
+    bool overlay;
+    /** Called once the overlay card is gone (stream menu takes input back). */
+    void (*closed_cb)(void *userdata);
+    void *closed_userdata;
 } settings_open_args_t;
 
 typedef struct {
@@ -29,6 +34,10 @@ typedef struct {
 
     /** Embedded below launcher top bar when non-NULL; traditional full-window UI otherwise. */
     struct launcher_fragment_t *launcher_host;
+    /** Card layout (launcher overlay or over the stream); false only for the full-window UI. */
+    bool embedded;
+    void (*closed_cb)(void *userdata);
+    void *closed_userdata;
 
     lv_obj_t *nav;
     lv_group_t *nav_group;
@@ -46,10 +55,16 @@ typedef struct {
     bool suppress_item_activate;
     /** Set when Back closes an open dropdown; suppresses closing the pane popup on the same press. */
     bool suppress_pane_back;
+    /* SS4S modules are picked once at startup (libs_init): backend changes need a relaunch. */
+    bool needs_app_restart;
+    /* Tick when suppress_pane_back was armed; it only covers the close request of that press. */
+    uint32_t suppress_pane_back_tick;
 
     /** Launcher overlay: second AppBar row + dimmed body (embedded mode only). */
     lv_obj_t *embed_root;
     lv_obj_t *embed_appbar;
+    /** Launcher embed only: the inline Stream pane. Deleted before the view tree goes away. */
+    lv_fragment_t *embed_pane;
 
     /** Modal pane opened from the embedded AppBar (popup); destroyed when closed. */
     lv_obj_t *pane_mbox;

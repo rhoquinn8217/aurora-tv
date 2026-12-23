@@ -95,10 +95,14 @@ need "USB Bridge pane compiled" \
 # --- the fork's own identity ---------------------------------------------
 # ⛔ A merge taking upstream's id would install over GuiDev1994's Aurora and
 # read its settings and hosts (code review, 2026-10-23).
+# ⓘ Since upstream v1.3.1 both are overridable cache defaults in CMakeLists.txt,
+# and appinfo.json takes the title from the build (merge of upstream v1.3.4-beta.1).
 need "the fork's own app id" \
-     CMakeLists.txt 'set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn")'
+     CMakeLists.txt 'set(WEBOS_APPINFO_ID "com.aurora.gamestream.rhqn" CACHE STRING'
 need "... and its own title in the TV's launcher" \
-     deploy/webos/appinfo.json '"title": "Aurora RHQN"'
+     CMakeLists.txt 'set(WEBOS_APPINFO_TITLE "Aurora RHQN" CACHE STRING'
+need "... which the launcher's appinfo.json takes from the build" \
+     deploy/webos/appinfo.json '"title": "@WEBOS_APPINFO_TITLE@"'
 
 # --- the fork's build files ----------------------------------------------
 # ⛔ EVERYTHING OF OURS HANGS OFF ONE LINE IN A FILE OF UPSTREAM'S. If a merge
@@ -268,15 +272,15 @@ in_order "the remote's pointer takes its events before the stream's own input" \
 # has the whole story.
 in_order "the keyboard grab leaves a bridged keyboard alone, before it grabs" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (bridge_keyboard_node_is_bridged(path)) {" "if (ioctl(fd, EVIOCGRAB, 1) < 0) {"
+     "if (bridge_keyboard_node_is_bridged(path)) {" "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {"
 # ⛔ Nor webOS's own virtual devices (CHECK INPUT, IoT keypad and the like),
 # which upstream's name list does not catch: input/bridge_keyboard.c says why.
 in_order "the keyboard grab leaves webOS's own devices alone, before it grabs" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (bridge_keyboard_node_is_webos_own(fd, path)) {" "if (ioctl(fd, EVIOCGRAB, 1) < 0) {"
+     "if (bridge_keyboard_node_is_webos_own(fd, path)) {" "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {"
 in_order "the keyboard grab records what it took" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
-     "if (ioctl(fd, EVIOCGRAB, 1) < 0) {" "bridge_keyboard_took(path, held);"
+     "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {" "bridge_keyboard_took(path, held);"
 # ⓘ Aurora's shortcuts and the overlay's turn with the keyboard live in that
 # call: upstream's grab sends the keys straight to the host, around the place
 # they used to be found.
@@ -363,17 +367,17 @@ need "SDL's walk of its event queue goes through ours" \
 absent "app.c does NOT start SDL's walk itself (a change of the mouse's mode during it tangles the queue)" \
      src/app/app.c "SDL_FilterEvents("
 in_order "a change of the mouse's mode asked during SDL's walk waits until it is over" \
-     src/app/input/app_input.c "void app_set_mouse_grab(" \
+     src/app/input/app_input.c "static void apply_mouse_grab(" \
      "bridge_app_mouse_grab_later(input, grab)" "SDL_SetRelativeMouseMode("
 in_order "... and runs as the walk ends" \
      src/app/bridge_app.c "void bridge_app_filter_events(" \
-     "SDL_FilterEvents(popup_first, userdata);" "app_set_mouse_grab("
+     "SDL_FilterEvents(popup_first, userdata);" "app_input_apply_held_mouse_grab("
 # ⓘ Any other caller would flush from inside the walk with nothing to stop it.
 other_mode_callers=$(grep -rl "SDL_SetRelativeMouseMode(" src/app --include='*.c' 2>/dev/null | grep -v '^src/app/input/app_input\.c$')
 if [ -z "$other_mode_callers" ] && [ -f src/app/input/app_input.c ]; then
     pass=$((pass + 1))
 else
-    echo "⛔ LOST: only app_set_mouse_grab changes the mouse's mode"
+    echo "⛔ LOST: only apply_mouse_grab changes the mouse's mode"
     echo "   also called from: $other_mode_callers"
     fail=$((fail + 1))
 fi
@@ -396,12 +400,53 @@ need "the bitrate service sees a stop within 50 ms" \
      src/app/stream/adaptive_bitrate.c "This fork: in steps, so a stop is seen in 50 ms"
 need "a Cancel ends with its session on the desktop path too" \
      src/app/stream/session_worker_embedded.c "connect_cancel_done(session, NULL);"
-need "the hardware mouse's stop is said until its worker has gone" \
-     src/app/stream/input/session_evmouse.c "while (!SDL_AtomicGet(&mouse->exited))"
+# ⓘ The hardware mouse's stop latch (2026-10-23) went with upstream's rewrite of that
+# reader in v1.3.5: nothing there waits for a mouse to open, and a stop does not
+# wait for the reader's thread, so there is no stop left to lose.
 need "the host's lightbar waits while a bridge signal draws" \
      src/app/input/input_gamepad.c "ctm_bridge_gesture_light_busy(state->controller)"
-need_count "upstream's wired feedback stays off a pad the bridge is using, at all four entry points" \
-     src/app/input/input_gamepad.c "ctm_bridge_gesture_pad_is_ours(state->controller)" 4
+# ⓘ Five since upstream's v1.5.0: its four feedback calls (the light, the triggers, the
+# player light and the microphone light, on a cable or Bluetooth through dualsense_hid.c
+# now) and its loop that gives a pad's motors the rumble held back for a waveform.
+need_count "upstream's DualSense feedback stays off a pad the bridge is using, at its four entry points and in its haptics loop" \
+     src/app/input/input_gamepad.c "ctm_bridge_gesture_pad_is_ours(state->controller)" 5
+in_order "... the haptics loop before it asks whether a waveform plays" \
+     src/app/input/input_gamepad.c "void app_input_gamepad_haptics_tick" \
+     "if (ctm_bridge_gesture_pad_is_ours(state->controller)) { continue; }" "bool active = dualsense_audio_haptics_active(state->gs_id);"
+need "the rumble upstream held back for a waveform is not owed to a pad the bridge has" \
+     src/app/stream/input/session_input.c "gamepad->rumble_held = false;"
+
+# --- Upstream's DualSense audio and the bridge: one pad's sound, one user (2026-12-18) ---
+# Since its v1.5.0 upstream plays a host's waveform haptics and controller speaker on a
+# DualSense itself, over a cable through the pad's own sound card. The bridge's core opens
+# that card too, once, as it plugs the pad, and a card upstream's writer holds is refused
+# it. src/app/input/bridge_pad_audio.c takes upstream's audio off a pad before its plug
+# and gives it back as the pad is announced again: ONE line of ours in upstream's arrival.
+# Losing any of these compiles, and a pad bridged while a game plays its haptics has no
+# tone at the bridge and no speaker or haptics from the PC until the next bridge.
+in_order "upstream's DualSense audio lets go of a pad before the core is asked to plug it" \
+     src/app/input/ctm_bridge_gesture.c "static bool gesture_poll_one(SDL_GameController *controller, SDL_JoystickID id) {" \
+     "bridge_pad_audio_let_go(gesture_pad_state(controller));" "if (ctm_bridge_plug_node_begin(w->prep_node)) {"
+need "... and is back on a pad whose plug was refused" \
+     src/app/input/ctm_bridge_gesture.c "bridge_pad_audio_take_back(gesture_pad_state(controller));"
+in_order "... and on a pad announced again, before the arrival names what it plays" \
+     src/app/stream/input/session_gamepad.c "void stream_input_send_gamepad_arrive" \
+     "bridge_pad_audio_take_back(gamepad);" "dualsense_audio_available(gamepad->gs_id)"
+need "... never under a plug still waiting for its answer, nor on a pad the bridge has" \
+     src/app/input/bridge_pad_audio.c "if (ctm_bridge_gesture_pad_is_taken(gamepad->controller)) {"
+need "... which is the plug itself, asked or done" \
+     src/app/input/ctm_bridge_gesture.c "return w->plug_waiting || w->ours_plugged;"
+need "the handover's file is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/input/bridge_pad_audio.c"
+# ⓘ These two read UPSTREAM'S file: how it attaches its audio as a pad arrives, which
+# bridge_pad_audio.c repeats to give it back. One that fails after a merge means upstream
+# changed its attach, and the copy is changed to match.
+need "upstream attaches its DualSense audio as the copy does" \
+     src/app/input/input_gamepad.c "dualsense_audio_attach(state->gs_id, dualsense_hid_path(state->ds_hid), bt_fd);"
+need "... its Bluetooth descriptor too" \
+     src/app/input/input_gamepad.c "int bt_fd = bt ? dualsense_hid_dup_fd(state->ds_hid) : -1;"
+need "... and the copy is the same" \
+     src/app/input/bridge_pad_audio.c "dualsense_audio_attach(gamepad->gs_id, dualsense_hid_path(gamepad->ds_hid), bt_fd);"
 need "Select and Start are held back while both bumpers are down" \
      src/app/stream/input/session_gamepad.c "CHORD_GATE_HELD) == CHORD_GATE_HELD"
 in_order "a controller is removed from the host before its bit is set" \
@@ -456,16 +501,51 @@ need "the control port answers ui" \
      src/app/control_server.c 'strcasecmp(verb, "ui")'
 need "the panel says whether it is open" \
      src/app/ui/streaming/ctm_panel.c "bool ctm_panel_shown(void)"
-# ⓘ The overlay's USB Bridge and DS5-USBIP buttons are made by
-# src/app/ui/streaming/bridge_overlay.c, called from upstream's view. Right
-# after Virtual Mouse and before the spacer is what puts them third and fourth
-# in the row and in the focus order.
-in_order "the overlay's bridge buttons come after Virtual Mouse" \
+# ⓘ The in-game menu's cards of this fork's (Desktop Mode, USB Bridge, DS5-USBIP and
+# Bluetooth) are made by src/app/ui/streaming/bridge_overlay.c, called from
+# upstream's view: ONE line, after upstream's own four cards and before its Settings
+# row (since upstream v1.4.0, whose panel on the right replaced the row of buttons).
+# After the four: ours hides upstream's Keyboard and Mouse and takes its Shortcuts
+# and Stats into the same height and focus order, so all four must exist by then.
+# Before Settings: the focus order ends Settings, Disconnect, Quit game.
+in_order "the menu's cards of ours are made after upstream's four" \
      src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
-     'lv_label_set_text(vmouse_label, locstr("Virtual Mouse"));' "bridge_overlay_buttons_create(controller, actions);"
-in_order "the overlay's bridge buttons come before the spacer" \
+     "controller->stats_btn = dock_card(" "bridge_overlay_cards_create(controller, cards);"
+in_order "... and before upstream's Settings row" \
      src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
-     "bridge_overlay_buttons_create(controller, actions);" "lv_obj_t *actions_spacing = lv_obj_create(actions);"
+     "bridge_overlay_cards_create(controller, cards);" "lv_obj_t *settings_btn = dock_row_btn("
+# ⭐ Desktop Mode stands in place of upstream's Keyboard and Mouse cards (2026-11-11,
+# of the two buttons they were), and hidden, the two do nothing (rhoquinn8217,
+# 2026-12-13: "do nothing while hidden").
+need "upstream's Keyboard card is hidden, and does nothing while it is" \
+     src/app/ui/streaming/bridge_overlay.c "card_retire(controller->kbd_btn);"
+need "... and its Mouse card" \
+     src/app/ui/streaming/bridge_overlay.c "card_retire(controller->vmouse_btn);"
+# ⓘ Which rests on two lines of upstream's: it opens its keyboard and its mouse by
+# CLICKING their cards, and that click is what ours stops. Were either opened another
+# way, its button would work again with the card hidden. And upstream takes the
+# menu's keys on the overlay, where ours takes the arrows first, to move over the
+# cards that are shown.
+need "upstream's menu opens its keyboard by a click on its card" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->kbd_btn, LV_EVENT_CLICKED, NULL);"
+need "... and its mouse the same way" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->vmouse_btn, LV_EVENT_CLICKED, NULL);"
+need "... and takes the menu's keys on the overlay" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_event_cb(controller->overlay, overlay_key_cb, LV_EVENT_KEY, controller);"
+# ⓘ The four are in the look of upstream's cards, copied into bridge_overlay.c because
+# upstream's card functions are its view's own. Each line below is upstream's, as
+# ours copies it. One LOST means upstream restyled its cards: change ours to match
+# (the constants at the top of bridge_overlay.c), then the line here.
+need "upstream's card is half a row wide, as ours are" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_size(card, LV_PCT(48), LV_DPX(84));"
+need "... with these corners" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(card, LV_DPX(12), 0);"
+need "... this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(card, lv_color_hex(0x1C2028), 0);"
+need "... this colour under the focus" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(card, lv_color_hex(0x2A303B), LV_STATE_FOCUS_KEY);"
+need "... and this ring around the focus" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(btn, lv_color_hex(0x3B82F6), 0);"
 
 # --- the pop-up a bridge raises, in upstream's streaming screen ----------------
 # ⓘ Each is one line in streaming.controller.c, and losing any of them
@@ -513,12 +593,16 @@ in_order "... and the triggers" \
      "lock_keys_axis(input, gamepad, event);" "bridge_switch_hold_note_axes(gamepad);"
 need "nothing goes as a controller meanwhile, or a PIN types twice" \
      src/app/stream/input/bridge_switch_hold.c "if (lock_keys_active()) {"
-need "the on-screen keyboard's Circle does not send Esc at a lock" \
-     src/app/lvgl/input/lv_drv_sdl_key.c "if (vk == VK_ESCAPE && lock_keys_active())"
+# ⓘ "The on-screen keyboard's Circle does not send Esc at a lock" was a line of ours until
+# upstream's keyboard of v1.6.0, whose Circle closes the keyboard itself and sends no key,
+# at a lock or anywhere. This reads UPSTREAM'S line: a Circle that sends Esc again needs
+# that rule back.
+need "upstream's Circle closes its keyboard and sends the PC no key" \
+     src/app/lvgl/input/lv_drv_sdl_key.c "soft_keyboard_request_close();"
 need "Create moves the on-screen keyboard" \
      src/app/lvgl/input/lv_drv_sdl_key.c "keyboard_place_button(e.cbutton.which, e.cbutton.button, pressed)"
 need "... from where it was put" \
-     src/app/ui/streaming/soft_keyboard.c "keyboard_place_attach(kbd_content);"
+     src/app/ui/streaming/soft_keyboard.c "keyboard_place_attach(panel);"
 need "the buttons type, and the numpad shows, from the app's loop" \
      src/app/bridge_app.c "lock_keys_tick(app);"
 need "... the numpad" \
@@ -576,6 +660,13 @@ need "the pinned stats' pin is one of Aurora's buttons over the stream" \
      src/app/ui/streaming/lock_numpad.c "{streaming_stats_pin_shown(), \"the stats' pin\"}"
 need "... found while the stats are pinned" \
      src/app/ui/streaming/streaming.controller.c "streaming_stats_pin_shown() {"
+# The switch beside the pin since upstream v1.4.0 (rhoquinn8217, 2026-12-17: "DualSense
+# touchpad as mouse using the the TV cursor does not click the stat full/compact and pin
+# buttons like the mouse does"). Losing either compiles, and its clicks reach the PC.
+need "the pinned stats' compact switch is one of Aurora's buttons too" \
+     src/app/ui/streaming/lock_numpad.c "{streaming_stats_compact_shown(), \"the stats' compact switch\"}"
+need "... found while the stats are pinned" \
+     src/app/ui/streaming/streaming.controller.c "streaming_stats_compact_shown() {"
 # --- A right click on Aurora's button over the stream is nobody's (rhoquinn8217, 2026-11-13) ---
 # Losing either compiles, and a two-finger tap or a trigger's right click on Aurora's
 # button right-clicks the PC behind it.
@@ -607,6 +698,259 @@ need "the keyboard's place is built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/streaming/keyboard_place.c"
 need "the marks are built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_marks.c"
+
+# --- "Controller layout": Auto, the default, beside upstream's Xbox and PlayStation (rhoquinn8217, 2026-12-19) ---
+# "I think we should keep gui's PS symbols but ... I want the user to be able to select which
+# they want to stay permanently but I also want to add an auto option that functions the way
+# we do in on our now with the symbols changing based on what devices input was read last",
+# then "controller layout should be set to auto by default". Auto is this fork's third value
+# of upstream's setting: upstream's PlayStation symbols with a DualSense, an Edge or a DS4 in
+# hand, its letters with any other pad, and a keyboard's keys (src/app/ui/common/pad_hint.c)
+# with a keyboard in use. Xbox and PlayStation stay as chosen. Losing the default compiles,
+# and the caps are an Xbox pad's whatever is in hand.
+need "Controller layout has an Auto" \
+     src/app/app_settings.h "^#define CONTROLLER_GLYPHS_AUTO 2"
+need "... which is its default" \
+     src/app/app_settings.c "config->controller_glyphs = CONTROLLER_GLYPHS_AUTO;"
+need "... first in upstream's list, and the list's fallback" \
+     src/app/ui/settings/panes/basic.pane.c '{"Auto", CONTROLLER_GLYPHS_AUTO, true},'
+need "... and only on Auto does what is in use decide" \
+     src/app/ui/common/pad_hint.c "app_configuration->controller_glyphs != CONTROLLER_GLYPHS_AUTO"
+# Since its v1.6.0 upstream's cap is one object that draws itself, as an Xbox pad's or with
+# its PlayStation symbols. TWO lines in upstream's file: the cap handed over once it has its
+# size (ours reads its width), and its playstation() asking ours first, so that on Auto it
+# draws and names a PlayStation pad's buttons while one is in hand. Losing either compiles:
+# the caps never become a keyboard's, or they stay an Xbox pad's beside a PlayStation pad.
+need "upstream's button caps are handed to ours" \
+     src/app/ui/common/button_hint.c "pad_hint_cap_made(cap, button);"
+in_order "... once each has its size" \
+     src/app/ui/common/button_hint.c "lv_obj_t *button_hint_cap" \
+     "lv_obj_set_size(cap, cap_width(font, button, size), size);" "pad_hint_cap_made(cap, button);"
+need "... ours draws a keyboard's key before upstream's own drawing" \
+     src/app/ui/common/pad_hint.c "lv_obj_add_event_cb(cap, cap_draw, (lv_event_code_t) (LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS), hint);"
+need "... and ends the event there, so upstream's never paints under it" \
+     src/app/ui/common/pad_hint.c "lv_event_stop_processing(event);"
+need "on Auto upstream draws and names a PlayStation pad's buttons while one is in hand" \
+     src/app/ui/common/button_hint.c "if (pad_hint_playstation()) { return true; }"
+# ⓘ These three read UPSTREAM'S file: the cap's look, which pad_hint.c repeats for the keys
+# it draws in upstream's place. One that fails after a merge means upstream changed that
+# value, and the copy in pad_hint.c is changed to match.
+need "upstream's LB and RB pill is the grey the copy has" \
+     src/app/ui/common/button_hint.c "^#define BUMPER_BG 0x2A2E37"
+need "... its ring as wide" \
+     src/app/ui/common/button_hint.c "rect.border_width = LV_DPX(2);"
+need "... and its pill as round" \
+     src/app/ui/common/button_hint.c "rect.radius = LV_DPX(6);"
+need "... and the copy of the grey is the same" \
+     src/app/ui/common/pad_hint.c "^#define KEY_BG 0x2A2E37"
+need "... of the ring" \
+     src/app/ui/common/pad_hint.c "^#define CAP_RING LV_DPX(2)"
+need "... and of the pill's corners" \
+     src/app/ui/common/pad_hint.c "^#define KEY_ROUND LV_DPX(6)"
+need "the hints' code is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/pad_hint.c"
+
+# --- A keyboard's keys in upstream's caps, and a hint a pointer can click (rhoquinn8217, 2026-12-16) ---
+# "I want another key for when keyboard is being used." and "the button symbols in the key
+# at the bottom of the menu should be clickable and do what it says" ("with a mouse or
+# remote ... You shouldn't be able to navigate the key symbols"). src/app/ui/common/pad_hint.c
+# does both. ONE more line in upstream's button_hint_bar_add() hands it each hint, once the
+# hint has its words. Losing it compiles, and a click on a hint does nothing again.
+need "upstream's hints are handed to ours" \
+     src/app/ui/common/button_hint.c "pad_hint_item_made(item, button);"
+in_order "... once each has its words" \
+     src/app/ui/common/button_hint.c "void button_hint_bar_add" \
+     "lv_label_set_text(text, label);" "pad_hint_item_made(item, button);"
+need "a hint is a pointer's alone: no focus group, and a click takes no focus" \
+     src/app/ui/common/pad_hint.c "lv_obj_clear_flag(item, LV_OBJ_FLAG_CLICK_FOCUSABLE"
+need "a hint's click presses its key, marked as the pointer's" \
+     src/app/ui/common/pad_hint.c "key.key.windowID = PAD_HINT_WINDOW_ID;"
+need "... which the keyboard grab passes on untouched" \
+     src/app/input/bridge_keyboard.c "if (event->windowID == PAD_HINT_WINDOW_ID) {"
+need_count "the keyboard grab's shortcut and its keys make the caps a keyboard's" \
+     src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 2
+# A cap that changes its look draws its whole card again: anything of ours drawn with the
+# card beside the cap moves with its width (the lab's picture showed an old one left behind).
+need "a cap that changes its look draws its whole card again" \
+     src/app/ui/common/pad_hint.c "lv_obj_invalidate(lv_obj_get_parent(hint->cap));"
+# LB and RB have a white outline in every look (rhoquinn8217, 2026-12-16: "the L1 and R1
+# key on the button fades into the brightened button color"). Upstream's pill draws
+# itself since its v1.6.0, so ours is drawn over it once it is drawn.
+need "upstream's LB and RB pill has its white outline, drawn over it" \
+     src/app/ui/common/pad_hint.c "lv_obj_add_event_cb(cap, cap_outline, LV_EVENT_DRAW_POST, hint);"
+
+# --- The wheel scrolls the list under the pointer (rhoquinn8217, 2026-12-16) ---
+# "scrolling doesn't work on the settings window when it is opened above the stream."
+# src/app/ui/common/wheel_scroll.c scrolls the list under the pointer: ONE line of ours in
+# upstream's wheel driver, after its game grid and before its focused list (and its
+# include). Losing it compiles, and the wheel scrolls only the focused row's list again.
+in_order "the wheel scrolls the list under the pointer, after upstream's game grid" \
+     src/app/lvgl/input/lv_sdl_drv_wheel_input.c "static void sdl_input_read" \
+     "wheel_handle_gridview(input, &e.wheel)" "wheel_scroll_under_pointer(input->pointer.indev, e.wheel.y)"
+in_order "... and before upstream's focused list" \
+     src/app/lvgl/input/lv_sdl_drv_wheel_input.c "static void sdl_input_read" \
+     "wheel_scroll_under_pointer(input->pointer.indev, e.wheel.y)" "wheel_handle_scrollable(input, &e.wheel)"
+need "the wheel's file is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/wheel_scroll.c"
+
+# --- An Xbox pad's four colours in this fork's lists are upstream's (rhoquinn8217, 2026-12-14) ---
+# The lists at a locked Windows, at a prompt and in Desktop Mode draw a face button in
+# its own colour: a PlayStation pad's in ours, an Xbox pad's in the four of upstream's
+# button caps. Upstream's table keeps them to itself, so src/app/ui/common/pad_marks.c
+# holds a copy. ⓘ These four read UPSTREAM'S file: one that fails after a merge means
+# upstream changed that colour, and the copy in pad_marks.c is changed to match.
+need "upstream's A is the green the lists copy" \
+     src/app/ui/common/button_hint.c '{"A", 0x5DC21E}'
+need "upstream's B is the red the lists copy" \
+     src/app/ui/common/button_hint.c '{"B", 0xE8403A}'
+need "upstream's X is the blue the lists copy" \
+     src/app/ui/common/button_hint.c '{"X", 0x3A8BF0}'
+need "upstream's Y is the yellow the lists copy" \
+     src/app/ui/common/button_hint.c '{"Y", 0xF2C318}'
+need "... and the lists' copy of A is the same" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_A 0x5DC21E"
+need "... and of B" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_B 0xE8403A"
+need "... and of X" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_X 0x3A8BF0"
+need "... and of Y" \
+     src/app/ui/common/pad_marks.c "^#define COLOR_Y 0xF2C318"
+need "the lists draw a mark upstream has no cap for in the lists' own colour" \
+     src/app/ui/streaming/lock_numpad.c "pad_mark_color(mark, look, NUMPAD_MARK)"
+# ⓘ Upstream's caps took a PlayStation pad's four from the same place from 2026-12-13 until
+# 2026-12-19, when its own PlayStation symbols replaced them ("Controller layout", Auto).
+# ⓘ And from 2026-12-19 the lists' face buttons are upstream's own caps too ("Lets ues
+# gui's symbols during testing and we will see if its feels better"; ui/common/pad_hint.h,
+# pad_hint_pad_cap): the copies above are kept for this fork's shapes, should it go back.
+need "the lists draw a face button as upstream's cap" \
+     src/app/ui/streaming/lock_numpad.c "return pad_hint_pad_cap(parent, face, height);"
+need "... and so does the add-a-computer numpad's legend" \
+     src/app/ui/launcher/add_server_box.c "pad_hint_pad_cap(item, button, 0);"
+# ⓘ This one reads UPSTREAM'S file: ours tells upstream's look question which pad a cap
+# is for only while that cap is drawn (pad_hint.c, cap_draw), so upstream must ask it
+# each time it draws a face cap, not once for all of them.
+in_order "... which upstream draws in the pad's look, asking it as each is drawn" \
+     src/app/ui/common/button_hint.c "static void cap_draw(lv_event_t *e) {" \
+     "if (button <= UI_BUTTON_Y) {" "bool ps = playstation();"
+need "... and the pad's look is ours to give only until that cap is drawn" \
+     src/app/ui/common/pad_hint.c "lv_obj_add_event_cb(cap, cap_drawn, LV_EVENT_DRAW_MAIN_END, hint);"
+
+# --- A focused button's ring stays violet (rhoquinn8217, 2026-12-14) ---
+# Upstream v1.4.0 gave a focused button the ring of its focus colour, which is blue.
+# This fork's theme is violet (ML_COLOR_PRIMARY in the colours header), and a button's
+# ring was violet up to v1.4.0: ONE word of ours in upstream's theme. It arrives with no
+# conflict. Losing it compiles, and every focused button's ring is blue.
+need "the theme's violet" \
+     src/app/lvgl/theme/lv_theme_moonlight_colors.h "#define ML_COLOR_PRIMARY  *0x8B5CF6"
+need "a focused button's ring is the theme's violet" \
+     src/app/lvgl/theme/lv_theme_moonlight.c "lv_obj_set_style_outline_color(obj, ml_color_hex(ML_COLOR_PRIMARY), LV_STATE_FOCUS_KEY);"
+
+# --- The settings file keeps its name (rhoquinn8217, 2026-12-15) ---
+# Since its v1.3.2 upstream names the settings file aurora.ini, and a build's first
+# start moves moonlight.ini to it: a build from before the merge, put on a TV after a
+# merged one, then finds no settings and starts on defaults. Here the two names change
+# places, TWO lines of ours side by side in upstream's header. They arrive with no
+# conflict. Taking upstream's back compiles, and every TV's settings move to aurora.ini
+# at its next start.
+need "the settings file keeps its name" \
+     src/app/app_settings.h '^#define CONF_NAME_SETTINGS "moonlight.ini"'
+need "... and upstream's name is the one taken in, once" \
+     src/app/app_settings.h '^#define CONF_NAME_LEGACY_SETTINGS "aurora.ini"'
+# ⓘ Which rests on three lines of upstream's: the file is read from the first name, and
+# its move goes from the second name to that path. Were any written with a name itself,
+# changing the two round would no longer turn the move round.
+need "upstream reads the settings from the first name" \
+     src/app/app_settings.c "config->ini_path = path_join(conf_dir, CONF_NAME_SETTINGS);"
+need "... and its move takes the file of the second name" \
+     src/app/app_settings.c "path_join(config->conf_dir, CONF_NAME_LEGACY_SETTINGS);"
+need "... to the path the settings are read from" \
+     src/app/app_settings.c "if (rename(legacy_path, config->ini_path) == 0) {"
+
+# --- The stream menu's width, and this fork's page of it (rhoquinn8217, 2026-12-14) ---
+# "Change the USB Bridge Overlay panel to use or look like gui's side panel. Push out
+# gui's overlay panel to match the USB Bridge overlays panel width." ONE number of ours
+# in upstream's view: its menu is 38% of the screen wide, where upstream has 30. It
+# arrives with no conflict. Taking upstream's back compiles: the menu and the USB
+# Bridge page are 30% wide again, and a device's name on that page is cut short.
+need "the menu is as wide as the USB Bridge panel was" \
+     src/app/ui/streaming/streaming.view.c "lv_coord_t width = hor \* 38 / 100;"
+need "the USB Bridge panel is a page of the menu" \
+     src/app/ui/streaming/ctm_panel.c "lv_obj_t \*page = menu_page_create(panel);"
+need "... with the menu aside while it is up" \
+     src/app/ui/streaming/ctm_panel.c "ctm_menu_aside(true);"
+need "... and back as it closes" \
+     src/app/ui/streaming/ctm_panel.c "ctm_menu_aside(false);"
+need "the page's frame is built" \
+     src/app/ctmbridge/app_sources.cmake "src/app/ui/common/menu_page.c"
+# ⓘ The Bluetooth Devices panel is a page too (rhoquinn8217, 2026-12-15: "same look"),
+# wider than the menu by what a DualSense Edge's name needs beside its Forget ("Stretch
+# it so at least the Dual Sense Edge's name fits"), with the menu aside under it as under
+# the USB Bridge page. All three lines are in a file of ours; they are here because they
+# rest on the same dock of upstream's.
+need "the Bluetooth Devices panel is a page of the menu, as wide as a name needs" \
+     src/app/ui/common/bt_panel.c "lv_obj_t \*page = menu_page_create_wide(s_win, btp_row_room(s_win));"
+need "... with the menu aside while it is up" \
+     src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(true);"
+need "... and back as it closes" \
+     src/app/ui/common/bt_panel.c "bridge_overlay_menu_aside(false);"
+# ⓘ Desktop Mode's list kept off the wider menu here from 2026-12-15 until 2026-12-18,
+# when it left the menu ("Desktop Mode's list over the stream", below).
+# ⓘ Which rests on upstream showing its menu at every opening: ours hides the menu's
+# dock under its page, and puts it back only as the page closes.
+in_order "upstream shows its menu's dock at every opening" \
+     src/app/ui/streaming/streaming.controller.c "bool show_overlay(" \
+     "overlay_showing = true;" "lv_obj_clear_flag(controller->dock, LV_OBJ_FLAG_HIDDEN);"
+# ⓘ The page is in the look of upstream's menu, copied into
+# src/app/ui/common/menu_page.c because upstream's dock, page, ring, pill and hint
+# functions are its view's own. Each line below is upstream's, as ours copies it. One
+# LOST means upstream restyled its menu: change ours to match (menu_page.c, and the
+# colours in menu_page.h), then the line here.
+need "upstream's menu is as wide as its width function says, and as high as the screen" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_size(dock, streaming_dock_width(), LV_PCT(100));"
+need "... at the right edge" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_align(dock, LV_ALIGN_RIGHT_MID, 0, 0);"
+need "... in this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_color(dock, lv_color_hex(0x0E1116), 0);"
+need "... a tenth see-through" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_bg_opa(dock, LV_OPA_90, 0);"
+need "... with an edge this wide" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_width(dock, LV_DPX(1), 0);"
+need "... in this colour" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(dock, lv_color_hex(0x2A2E37), 0);"
+need "upstream's page starts this far in" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_hor(page, LV_DPX(18), 0);"
+need "... this far down" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_top(page, LV_DPX(22), 0);"
+need "... ends this far up" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_bottom(page, LV_DPX(14), 0);"
+need "... with this much between its rows" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_gap(page, LV_DPX(8), 0);"
+need "upstream's caption is this grey" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_color(caption, lv_color_hex(0x9CA3AF), 0);"
+need "upstream's focus ring is this wide" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_width(btn, LV_DPX(3), 0);"
+need "... and what has it grows by this much across" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_transform_width(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);"
+need "... and down" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_transform_height(btn, LV_DPX(2), LV_STATE_FOCUS_KEY);"
+need "upstream's pill is this high" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_height(btn, LV_DPX(48));"
+need "... round at its ends" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);"
+need "... with a white ring" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_border_color(btn, lv_color_white(), 0);"
+need "... this far from the pill beside it" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_gap(session_row, LV_DPX(10), 0);"
+need "... and its Quit game is this red" \
+     src/app/ui/streaming/streaming.view.c "lv_color_hex(0xB3261E));"
+need "a row of upstream's Shortcuts list has these corners, as a device's row has" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_radius(btn, LV_DPX(10), 0);"
+need "upstream's button hints wrap" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW_WRAP);"
+need "... this far apart" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_row(bar, LV_DPX(6), 0);"
+need "... this far under what is above them" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_pad_top(bar, LV_DPX(6), 0);"
 
 # --- the touchpad follows Virtual Mouse (rhoquinn8217, 2026-10-20) ---
 # While Virtual Mouse lends the touchpad, two fingers pressed are the bridge
@@ -640,6 +984,13 @@ need "the overlay's focus moves the way the wheel turns" \
 # upstream's function back compiles, and the C1 hides it again.
 need "the TV's cursor stays beside the host's in an absolute-mouse stream" \
      src/app/input/app_input.c "if (grab && app_configuration->absmouse && !app_configuration->hardware_mouse) {"
+# ⓘ Upstream v1.4.0 put a webOS 6 rule at the top of that function: absolute
+# input, with the cursor hidden for as long as the stream holds the mouse. Taking
+# it compiles, and a C1's stream loses the TV's cursor and the relative mouse
+# its off switch gives (rhoquinn8217, 2026-12-13; ctmbridge/NOTES.md, "The TV's
+# cursor on webOS 6").
+absent_in_function "upstream's webOS 6 rule does not hide the TV's cursor" \
+     src/app/input/app_input.c "static void apply_mouse_grab(" "version.major == 6"
 
 # --- the TV cursor's shortcuts and align bar (rhoquinn8217, 2026-10-11) -----
 # ⓘ Lines of ours in upstream's files. Taking upstream's back compiles, and:
@@ -703,24 +1054,26 @@ in_order "... and so does closing it under a window it opened (2026-10-22)" \
      src/app/ui/launcher/server.popup.c "static void server_popup_deleted" \
      "|| input->app_group == popup->group) {" "launcher_restore_nav_focus(popup->launcher);"
 
-# --- the running badge and the server cards (rhoquinn8217, 2026-10-20) ---
-# ⓘ Lines of ours in upstream's launcher. Taking upstream's back compiles, and:
-# appitem.view.c's, the running app's badge is the large purple circle in the
-# middle of the tile again; apps.controller.c's and server.popup.c's, "Select
-# server" shows plain icons again, not each computer's Desktop picture
-# (src/app/ui/launcher/server_cards.c).
+# --- Select server: Down and closing with Close focused (rhoquinn8217, 2026-12-21) ---
+# ⓘ Two fixes of ours inside upstream's server.popup.c; both bugs are in
+# upstream's v1.6.0. Taking upstream's back compiles, and: Down from the first
+# row jumps to Close, so with more than four servers the second row is out of
+# reach by Down; and closing the window with Close focused crashes the app on
+# the B4 (Close reads labels lv_msgbox_create_i18n has already freed).
+need "Down in Select server is decided before the grid moves" \
+     src/app/ui/launcher/server.popup.c "server_popup_grid_down_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, popup);"
+need "Select server's group goes while its window is still whole" \
+     src/app/ui/launcher/server.popup.c "server_popup_deleted, LV_EVENT_DELETE | LV_EVENT_PREPROCESS, popup);"
+
+# --- the running badge (rhoquinn8217, 2026-10-20) ---
+# ⓘ A line of ours in upstream's launcher. Taking upstream's back compiles, and
+# the running app's badge is the large purple circle in the middle of the tile
+# again. (The server cards that stood here, each computer's Desktop picture in
+# "Select server", were dropped at the upstream merge for upstream's own cards,
+# at rhoquinn8217's word, 2026-10-26: "I like gui's so lets use his".)
 in_order "the running badge is a ringed circle in the tile's top-left corner" \
      src/app/ui/launcher/appitem.view.c "lv_obj_t *appitem_view" \
      "lv_obj_center(play_indicator);" "stream_actions_badge_style(play_indicator, controller->col_width);"
-in_order "each host's Desktop app is noted as its list loads" \
-     src/app/ui/launcher/apps.controller.c "static void appload_loaded" \
-     "stream_actions_take(&fragment->uuid, apps);" "server_cards_learn(&fragment->uuid, apps);"
-in_order "a server tile shows its computer's Desktop picture" \
-     src/app/ui/launcher/server.popup.c "static void server_tile_bind" \
-     "lv_label_set_text_static(holder->icon, server_entry_icon(entry));" "server_cards_bind(item, popup->launcher->global, &entry->id,"
-in_order "the pictures are let go when the server window closes" \
-     src/app/ui/launcher/server.popup.c "static void server_popup_deleted" \
-     "server_cards_closed();" "SDL_free(popup);"
 
 # --- the touchpad as the TV's mouse (rhoquinn8217, 2026-10-20) ---
 # ⓘ Lines of ours in upstream's root.c. Taking upstream's back compiles, and:
@@ -734,13 +1087,18 @@ in_order "the touchpad's pointer goes before the interface's display" \
      src/app/ui/root.c "void app_ui_close" \
      "touchpad_pointer_ui_closing();" "app_ui_input_deinit(&ui->input);"
 
+# --- a click of DS5-USBIP's where the TV cursor is now (rhoquinn8217, 2026-12-22) ---
+# ⓘ A line of ours in upstream's session_mouse.c. Taking upstream's back compiles, and
+# a click while the cursor moves takes the PC's pointer back behind it while the button
+# is held (src/app/input/touchpad_pointer.h).
+need "a warp's report from before a click's point is not sent behind it" \
+     src/app/stream/input/session_mouse.c "touchpad_pointer_echo_overtaken(event->x, event->y)"
+
 # --- the stats' pin by keys (rhoquinn8217, 2026-10-20) ---
-# ⓘ A line of ours in upstream's overlay key handler. Taking upstream's back
-# compiles, and: only a pointer reaches the pin that keeps the stats on screen
-# (src/app/ui/streaming/bridge_overlay.c).
-in_order "Up from the overlay's row selects the stats' pin" \
-     src/app/ui/streaming/streaming.controller.c "static void overlay_key_cb" \
-     "lv_group_t *group = controller->group;" "if (stats_pin_overlay_key(controller, lv_event_get_key(e))) { return; }"
+# ⓘ No line of ours since upstream v1.3.3: its own overlay_key_cb takes Up from
+# the row to the pin and Down back (f1f93da6, a port of moonlight-tv#616), with
+# a compact button beside it. Ours (bridge_overlay.c's stats_pin_overlay_key)
+# was taken out at that merge, the two being unable to share the pin.
 
 # --- clicking outside a window closes it (rhoquinn8217, 2026-10-20) ---
 # ⓘ Lines of ours in three of upstream's windows. Taking upstream's back
@@ -837,17 +1195,23 @@ absent "the launch does NOT ask for continuous audio" \
      core/libgamestream/src/client.c '"continuousAudio"'
 
 # --- The add-a-computer box opens filled in, with a clear button; the stream's
-# keyboard has Move and Close tabs (rhoquinn8217, 2026-10-23 and 2026-11-06) ---
+# keyboard has a Move tab (rhoquinn8217, 2026-10-23 and 2026-11-06) ---
 # ⓘ A line of ours in each of two upstream files. Taking upstream's back
 # compiles, and the box opens empty with nothing to empty it in one click, or
-# the keyboard has nothing a pointer can move or close it with
+# the keyboard has nothing a pointer can move it with
 # (src/app/ui/launcher/add_server_box.c, src/app/ui/streaming/keyboard_tabs.c).
+# ⓘ Its Close tab went with upstream's keyboard of v1.6.0, which has a Close key of its
+# own at the right end of its top row.
 in_order "the add-a-computer box opens with the TV's own network, and a clear button" \
      src/app/ui/launcher/add.dialog.c "static lv_obj_t *create_dialog" \
      "type_into_box(dialog, ip_input, btns, 1);" "add_server_box(ip_input, btns, 1);"
-in_order "the stream's keyboard has its Move and Close tabs" \
+in_order "the stream's keyboard has its Move tab, made once the keyboard is" \
      src/app/ui/streaming/soft_keyboard.c "lv_obj_t *soft_keyboard_create(lv_obj_t *parent, session_t *session," \
-     "lv_obj_add_event_cb(cont, container_delete_cb, LV_EVENT_DELETE, kbd);" "keyboard_tabs_create(cont, kbd_content);"
+     "keyboard_place_attach(panel);" "keyboard_tabs_create(cont, panel);"
+need "a click on one of the keyboard's own hints acts through the keyboard, not as a key to the PC" \
+     src/app/ui/common/pad_hint.c "if (keyboard_tabs_hint_clicked(lv_event_get_current_target(event), (ui_button_t) button)) {"
+need "... its Circle closing it as upstream closes it" \
+     src/app/ui/streaming/keyboard_tabs.c "soft_keyboard_request_close();"
 need "the box's filling is built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/launcher/add_server_box.c"
 need "the tabs are built" \
@@ -856,24 +1220,28 @@ need "the tabs are built" \
 # --- A controller types into the add-a-computer box: a number pad, and
 # aurora-tv's own keyboard for a name (rhoquinn8217, 2026-11-06) ---
 # ⓘ The keyboard is the stream's, opened with no stream, and what a key would
-# send to a host goes into the box (src/app/ui/common/keyboard_text.c). Lines of
-# ours in two upstream files. Taking upstream's back compiles: then a key sends
-# nothing anywhere, closing the keyboard crashes on the stream it does not have,
-# and its L1, R1 and L2 do nothing.
-in_order "the keyboard's keys go into a box while it types into one" \
-     src/app/ui/streaming/soft_keyboard.c "static void kbd_send_key(soft_kbd_t *kbd, short vk, bool down)" \
-     "if (keyboard_text_send(vk, down, kbd->mods.shift)) { return; }" "keyboard_input_send_key(kbd->input"
-in_order "... a shifted key too" \
-     src/app/ui/streaming/soft_keyboard.c "static void kbd_send_key_shift(soft_kbd_t *kbd, short vk, bool down)" \
-     "if (keyboard_text_send(vk, down, true)) { return; }" "keyboard_input_send_key(kbd->input"
-need "... and with no stream it closes without touching one" \
-     src/app/ui/streaming/soft_keyboard.c "if (kbd->input != NULL) { stream_input_flush_pressed_keys(kbd->input); }"
-need "... and its L1, R1 and L2 work without one" \
-     src/app/ui/streaming/soft_keyboard.c "(!kbd->input && !keyboard_text_shown())"
+# send to a host goes into the box (src/app/ui/common/keyboard_text.c). ONE line of
+# ours in upstream's keyboard since its v1.6.0, where every key it sends passes one
+# function, and one in its key driver. Taking upstream's back compiles: then a key
+# sends nothing anywhere, and a controller's buttons do nothing on the keyboard.
+in_order "the keyboard's keys go into a box while it types into one, before upstream asks for a stream" \
+     src/app/ui/streaming/soft_keyboard.c "static void kbd_send(soft_kbd_t *kbd, uint16_t vk, bool down, char held, uint8_t flags) {" \
+     "if (keyboard_text_send((short) vk, down, (held & MODIFIER_SHIFT) != 0, kbd->caps)) { return; }" "if (kbd->input == NULL) {"
+# ⓘ These three read UPSTREAM'S file: what its keyboard does with no stream behind it,
+# which typing into a box relies on. One that fails after a merge means upstream's
+# keyboard asks for a stream somewhere new: read it before the box's keyboard is trusted.
+need "upstream's keyboard sends nothing with no stream, and does not fall over" \
+     src/app/ui/streaming/soft_keyboard.c "    if (kbd->input == NULL) {"
+need "... closes without touching one" \
+     src/app/ui/streaming/soft_keyboard.c "    if (kbd->input != NULL) {"
+need "... and its controller shortcuts ask only for the keyboard" \
+     src/app/ui/streaming/soft_keyboard.c "    if (!kbd || !kbd->board) {"
 need "... and a controller's buttons reach it" \
      src/app/lvgl/input/lv_drv_sdl_key.c "if (!keyboard_text_button(&e)) {"
-need "... L2 too" \
-     src/app/lvgl/input/lv_drv_sdl_key.c "(streaming_soft_keyboard_shown() || keyboard_text_shown())"
+need "the box's keyboard closes by upstream's own Close key, Back and Circle" \
+     src/app/ui/common/keyboard_text.c "soft_keyboard_create(lv_layer_top(), NULL, keyboard_asks_to_close, NULL);"
+need "... and is not deleted a second time from inside its own deletion" \
+     src/app/ui/common/keyboard_text.c "if (!keyboard->being_deleted) {"
 need "the keyboard that types into a box is built" \
      src/app/ctmbridge/app_sources.cmake "src/app/ui/common/keyboard_text.c"
 
@@ -885,6 +1253,236 @@ need "a key pressed while another is held lets the held one go first" \
      src/app/lvgl/input/lv_drv_sdl_key.c "if (key_handover(input, state, data)) {"
 need "... and goes in on the next read" \
      src/app/lvgl/input/lv_drv_sdl_key.c "if (handover_pending) {"
+
+# --- The Stats card's three states (rhoquinn8217, 2026-12-16) ---
+# "It shouldn't be a toggle. It should cycle through 3 states, off, compact stats and full
+# stats." A line of ours in upstream's controller, in place of its toggle of the pin: a
+# click on the card (R1 and End click it) goes off, compact, full in turn
+# (src/app/ui/streaming/bridge_overlay.c, bridge_overlay_stats_cycle). The card's title
+# says the state after its own word (2026-12-17: "Use, off, compact and full instead of
+# the 3 symbols"), in upstream's label; that evening in brackets and in colour ("Give
+# "off" a gray color. Give "compact" and "full" appropriate colors green and blue."), by
+# the label's recolour marks. Taking upstream's line back compiles, and the card pins
+# and unpins again.
+in_order "the Stats card goes off, compact, full in turn" \
+     src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
+     "streaming_controller_t *controller = lv_event_get_user_data(event);" "bridge_overlay_stats_cycle(controller, stats_bind);"
+absent_in_function "... and upstream's toggle of the pin does not come back there" \
+     src/app/ui/streaming/streaming.controller.c "static void stats_card_clicked(lv_event_t *event) {" \
+     "streaming_set_stats_pinned(controller, !overlay_pinned);"
+need "the state's word goes after the Stats card's own, in brackets and in its colour" \
+     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_stats_colours\[state\], word);'
+need "... by the recolour marks of upstream's label" \
+     src/app/ui/streaming/bridge_overlay.c "lv_label_set_recolor(title, true);"
+need "... in upstream's one label in the small type on its card" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_font(text, lv_theme_get_font_small(card), 0);"
+# Since late that day the card is never filled ("go with A, no fill on the stats card"):
+# upstream still checks it while pinned, and the colours for checked are its plain ones.
+need "... and the card is never filled: its word says the state" \
+     src/app/ui/streaming/bridge_overlay.c 'lv_obj_set_style_bg_color(theirs\[i\], fill ? CARD_ON : CARD_BG, LV_STATE_CHECKED);'
+
+# --- What our cards say (rhoquinn8217, 2026-12-17, late) ---
+# "the check and the purple fill seem redundant": Desktop Mode's card keeps its colour
+# while on, and its check says it. "should we add ... (online)/(offline) status to the
+# USB Bridge button similar to the stats button. offline being red and online being
+# green?": the USB Bridge card says its server's state after its words, off the flags
+# its panel reads. Both in a file of ours (src/app/ui/streaming/bridge_overlay.c).
+need "Desktop Mode's card is not filled while it is on: its check says it" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_set_style_bg_color(card, CARD_BG, LV_STATE_CHECKED);"
+need "the USB Bridge card says its server's state after its words, in brackets and in colour" \
+     src/app/ui/streaming/bridge_overlay.c 'snprintf(wanted, sizeof(wanted), "%s #%s (%s)#", plain, s_usb_colours\[state\], s_usb_words\[state\]);'
+need "... asked on the cards' timer" \
+     src/app/ui/streaming/bridge_overlay.c "    usb_bridge_look();"
+
+# --- The stats in full while the menu is open (rhoquinn8217, 2026-12-16) ---
+# "I don't want the stats to show up over the menu when it's turned on. It should remain
+# to the left." and "The stats to the left should never be compact in when menu opens.
+# It should show the full stats". Lines of ours in two upstream files: its reads of
+# "Compact stats" that build, space, style, size and place the panel ask
+# bridge_overlay_stats_compact() instead, which is false while the menu is open, and the
+# panel is built again as the menu opens and as it closes. Taking upstream's lines back
+# compiles: the bar shows with the menu open again, and over it when pinned.
+need_count "the stats are in full while the menu is open: built, and their marks styled, so" \
+     src/app/ui/streaming/streaming.view.c "if (bridge_overlay_stats_compact()) {" 2
+need "... their marks spaced so" \
+     src/app/ui/streaming/streaming.view.c "bool compact = bridge_overlay_stats_compact();"
+need "... sized so" \
+     src/app/ui/streaming/streaming.view.c "if (stats == NULL || !bridge_overlay_stats_compact()) {"
+need "... and placed so when pinned" \
+     src/app/ui/streaming/streaming.controller.c "        if (bridge_overlay_stats_compact()) {"
+in_order "... built again as the menu opens, once it counts as open" \
+     src/app/ui/streaming/streaming.controller.c "bool show_overlay(streaming_controller_t *controller) {" \
+     "overlay_showing = true;" "bridge_overlay_stats_reshape(controller, stats_bind);"
+in_order "... and as it closes, once it counts as closed" \
+     src/app/ui/streaming/streaming.controller.c "static void hide_overlay_impl(streaming_controller_t *controller) {" \
+     "overlay_showing = false;" "bridge_overlay_stats_reshape(controller, stats_bind);"
+# ⓘ And no other read of the setting: a new one in a merge would build, size or place
+# the panel by the setting alone. Look at what it does, and ask the function above if
+# it is about the panel's shape. The one left in the controller is upstream's switch,
+# which turns the setting over.
+absent "upstream's view reads Compact stats only through ours" \
+     src/app/ui/streaming/streaming.view.c "app_configuration->show_stats_compact"
+# ⓘ Two since upstream's v1.6.0: its switch, and its quick settings row, which only
+# names the style in words ("Compact" or "Detailed").
+need_count "... and its controller only to turn it over and to name it" \
+     src/app/ui/streaming/streaming.controller.c "show_stats_compact" 2
+
+# --- The compact switch is white while "Compact stats" is on (rhoquinn8217, 2026-12-16) ---
+# "when switch one is clicked, can you make symbol white instead of gray?" A line of ours
+# in upstream's view. Taking upstream's back compiles, and the switch is grey whatever
+# the setting. It rests on upstream drawing a mark of the panel white while it is on.
+in_order "the compact switch is white while Compact stats is on" \
+     src/app/ui/streaming/streaming.view.c "static lv_obj_t *stats_header_buttons(" \
+     "controller->stats_pin = stats_header_btn(" "bridge_overlay_stats_buttons(controller->stats_compact_btn, controller->stats_pin);"
+need "... as upstream draws a mark of the panel white while it is on" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_set_style_text_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);"
+# (rhoquinn8217, 2026-12-18) "the full button when the stats are in compact mode is a red
+# button like the pin button however it shouldn't be. The pin button should be red": in
+# the bar the theme gave the switch that is on a red box. And "During the stream there
+# should be no purple hallows": upstream's switch focuses its new switch outside any
+# input, which this LVGL rings as the keypad's focus. Both through the same line, in a
+# file of ours.
+need "... with no red box behind it in the bar" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_set_style_bg_opa(compact_btn, LV_OPA_TRANSP, LV_STATE_CHECKED);"
+need "... and no violet ring on the switch over the stream" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(compact_btn, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
+need "... nor on the pin" \
+     src/app/ui/streaming/bridge_overlay.c "lv_obj_add_event_cb(pin, stats_button_focused, LV_EVENT_FOCUSED, NULL);"
+# 2026-12-19, seen on the C1: a click on the switch with the menu open left the ring too.
+need "... nor in the menu from a focus no input made, a click's" \
+     src/app/ui/streaming/bridge_overlay.c "if (!streaming_overlay_shown() || lv_indev_get_act() == NULL) {"
+need "... nor put back as the menu closes" \
+     src/app/ui/streaming/bridge_overlay.c "if (key_focus && streaming_overlay_shown()) {"
+
+# --- Desktop Mode's list over the stream (rhoquinn8217, 2026-12-18) ---
+# "Lets not show the Desktop Mode Legend when the streaming overlay is open", "Lets move
+# the Desktop Mode Key over the stream to the right side if gui now has the stats on the
+# left side", and "change the "Hide" button on the Desktop Mode Legend to a pin icon like
+# the full stats has", with "yes" to the pin in the sign-in and User Account Control lists
+# too. In a file of ours (src/app/ui/streaming/lock_numpad.c). It rests on upstream's
+# menu blocking the input while it is open, which is what takes every list down then.
+need "Desktop Mode's list is not in the menu: a list shows only while nothing blocks the input" \
+     src/app/ui/streaming/lock_numpad.c "const bool showing = up && !lock_keys_list_hidden();"
+need "... as upstream's menu blocks the input while it is open" \
+     src/app/ui/root.c "return streaming_overlay_shown() || streaming_soft_keyboard_shown()"
+need "Desktop Mode's list is at the top right" \
+     src/app/ui/streaming/lock_numpad.c "lv_disp_get_hor_res(NULL) - NUMPAD_MARGIN_X - width"
+need "... under the stats bar where the bar reaches it" \
+     src/app/ui/streaming/lock_numpad.c "if (stats_up && stats.x2 >= \*x && stats.x1 < \*x + width) {"
+need "a pin in Hide's place, in all three lists" \
+     src/app/ui/streaming/lock_numpad.c "s_hide = pin_create(heading);"
+
+# --- The Shortcuts page's back button (rhoquinn8217, 2026-12-16) ---
+# "shortcuts should have a back button like the bluetooth panel". A line of ours in
+# upstream's view, once its page's title is made: the title moves into a row behind this
+# fork's round back button (src/app/ui/streaming/bridge_overlay.c,
+# bridge_overlay_shortcuts_back). Taking upstream's line back compiles, and the page has
+# no back button again. It rests on the lines of upstream's below.
+in_order "the Shortcuts page has a back button before its title" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
+     "lv_label_set_text(sc_title, locstr(\"Shortcuts\"));" "bridge_overlay_shortcuts_back(controller, sc_title);"
+in_order "... which closes the page by upstream's own Cancel on its screen" \
+     src/app/ui/streaming/streaming.controller.c "static void on_cancel_key(lv_event_t *event) {" \
+     "} else if (shortcuts_page_shown(controller)) {" "shortcuts_page_close(controller);"
+need "... joins the page's group as the card is clicked, before upstream opens the page" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_event_cb(controller->shortcuts_btn, open_shortcuts, LV_EVENT_CLICKED, self);"
+need "... and L1 opens the page by the same click" \
+     src/app/ui/streaming/streaming.controller.c "lv_event_send(controller->shortcuts_btn, LV_EVENT_CLICKED, NULL);"
+
+# --- Upstream's quick settings page (2026-12-18) ---
+# Since its v1.6.0 the menu's Settings row opens a short page of upstream's own, built
+# like its Shortcuts page. TWO lines of ours in upstream's files: the same back button
+# before its title (bridge_overlay_quick_back), and no "Mouse mode" row while the menu's
+# Mouse card is hidden, which Desktop Mode replaced (rhoquinn8217, 2026-11-11). Losing
+# either compiles: the page has no back button, or the row turns the virtual mouse on
+# and off under Desktop Mode's own use of it.
+in_order "upstream's quick settings page has a back button before its title" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create" \
+     "lv_label_set_text(quick_title, locstr(\"Settings\"));" "bridge_overlay_quick_back(controller, quick_title);"
+in_order "... which closes the page by upstream's own Cancel on its screen" \
+     src/app/ui/streaming/streaming.controller.c "static void on_cancel_key(lv_event_t *event) {" \
+     "} else if (quick_page_shown(controller)) {" "quick_page_close(controller);"
+need "... joins the page's group as the Settings row is clicked, before upstream opens the page" \
+     src/app/ui/streaming/streaming.controller.c "lv_obj_add_event_cb(controller->settings_btn, open_quick_settings, LV_EVENT_CLICKED, self);"
+need "... and the menu's own arrows leave that page alone" \
+     src/app/ui/streaming/bridge_overlay.c "is_shown(controller->page_quick)"
+in_order "no Mouse mode row on it while the menu's Mouse card is hidden" \
+     src/app/ui/streaming/streaming.controller.c "static void quick_rebuild(streaming_controller_t *controller, int focus_index) {" \
+     "if (bridge_overlay_quick_row_hidden(controller, item == QUICK_MOUSE)) { continue; }" "streaming_shortcut_item(list, quick_title(item)"
+# ⓘ These two read UPSTREAM'S code: it focuses a row by its place in the list, counted
+# as its item's number, which holds with a row left out only from the first row. A
+# rebuild from any other row, new in a merge, must count the row left out.
+need "upstream rebuilds that page from its first row" \
+     src/app/ui/streaming/streaming.controller.c "quick_rebuild(controller, 0);"
+need_count "... and nowhere else" \
+     src/app/ui/streaming/streaming.controller.c "quick_rebuild(" 2
+in_order "... stays first in the group, which upstream empties of its rows before each filling" \
+     src/app/ui/streaming/streaming.controller.c "static void shortcuts_rebuild(streaming_controller_t *controller, int focus_index) {" \
+     "lv_obj_clean(list);" "shortcut_row_bind(btn, controller, (int) i, -1);"
+in_order "... and Up from the first row reaches it" \
+     src/app/ui/streaming/streaming.controller.c "static void shortcut_row_key(lv_event_t *e) {" \
+     "case LV_KEY_UP:" "lv_group_focus_prev(group);"
+
+# --- Upstream's rows painted grey (rhoquinn8217, 2026-12-19) ---
+# ⓘ A line of ours in upstream's streaming.view.c, in place of its lv_btn_create():
+# the row is made in no focus group, so it never takes and loses the focus before
+# upstream gives it its colour. Taking upstream's back compiles, and a value changed
+# on its quick settings page shows a darker box behind it again.
+need "upstream's rows are made in no focus group" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t \*btn = bridge_overlay_row_button(list);"
+absent_in_function "... and upstream's row maker makes none of its own" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_shortcut_item(" "lv_btn_create("
+
+# --- A key's name too long for its key (rhoquinn8217, 2026-12-19) ---
+# ⓘ A line of ours in upstream's soft_keyboard.c once it has chosen a key's font, and
+# a font three quarters of the small size in upstream's font.c and font.h, with its
+# getter in its theme. Taking the line back compiles, and "Pause", "Home" and "NumLk"
+# wrap to a second line under their keys again on the C1.
+in_order "a key's name too long for its key is drawn smaller" \
+     src/app/ui/streaming/soft_keyboard.c "static void kbd_draw(lv_event_t *e) {" \
+     "font = font_small;" "keyboard_tabs_fit_name(board, text, lv_area_get_width(&area), &font, &size);"
+need "... in the tiny font, which a font set holds" \
+     src/app/util/font.h "lv_font_t \*tiny;"
+need "... which is loaded" \
+     src/app/util/font.c "set->tiny = ft_info_tiny.font;"
+need "... with its fallback" \
+     src/app/util/font.c "fontset.tiny->fallback = fontset.fallback->tiny;"
+need_count "... and freed, the set's and its fallback's" \
+     src/app/util/font.c "lv_ft_font_destroy(.*->tiny);" 2
+need "... and the theme gives it" \
+     src/app/lvgl/theme/lv_theme_moonlight.c "^const lv_font_t \*lv_theme_moonlight_get_font_tiny(lv_obj_t \*obj) {"
+
+# --- a Settings window's X closes as Select comes up (rhoquinn8217, 2026-12-16) ---
+# ⓘ A line of ours in upstream's settings.controller.c, in place of upstream's
+# close. Taking upstream's back compiles, and Select on the X of Input, Host,
+# Experimental or USB Bridge closes the window as it goes down and opens it again
+# as it comes up: the row behind has the focus by then.
+in_order "a Settings window's X is not closed as Select goes down" \
+     src/app/ui/settings/settings.controller.c "static void on_detail_key(lv_event_t *e) {" \
+     "target == lv_msgbox_get_close_btn(controller->pane_mbox)) {" "/* This fork: not closed as Select goes down;"
+absent_in_function "... and upstream's close call does not come back in that function" \
+     src/app/ui/settings/settings.controller.c "static void on_detail_key(lv_event_t *e) {" \
+     "settings_request_close_pane_popup(controller);"
+
+# --- Upstream's PlayStation symbols, drawn even (rhoquinn8217, 2026-12-19) ---
+# "the cross symbol seem too thin while the other are thicker. The circle symbol doesn't
+# seem centered" / "Fix gui's so that the button look better." draw_ps_symbol() in upstream's
+# button_hint.c draws the cross as thick as the other three symbols' stroke, and every
+# symbol on the cap's true middle (half a pixel up and left on an even cap before, the cross
+# and the triangle a whole pixel). A merge that takes upstream's side of that function or of
+# fill_diagonal() brings both faults back.
+need "the PlayStation cross as thick as the other symbols' stroke" \
+     src/app/ui/common/button_hint.c "1000 + 707) / 1414"
+need "... its bars' odd thickness split half a pixel along the bar" \
+     src/app/ui/common/button_hint.c "lv_coord_t o = (lv_coord_t) (k & 1);"
+need "... and every PlayStation symbol on the cap's middle" \
+     src/app/ui/common/button_hint.c "lv_coord_t e = (lv_coord_t) ((size & 1) == 0);"
+# "the triangle and square symbol seem a bit small. The line thickness is fine but they could
+# expand out little more." The two as this fork's own marks have them beside the circle.
+need "the PlayStation square nine tenths of the circle's width" \
+     src/app/ui/common/button_hint.c "lv_coord_t s = (lv_coord_t) ((r \* 10 + 5) / 11);"
+need "... and the triangle equilateral, a little wider than the circle" \
+     src/app/ui/common/button_hint.c "lv_coord_t w = (lv_coord_t) (r + r / 4);"
 
 echo
 if [ "$fail" -eq 0 ]; then

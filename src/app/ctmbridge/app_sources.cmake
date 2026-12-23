@@ -17,10 +17,12 @@ target_sources(moonlight-lib PRIVATE
         ${CMAKE_SOURCE_DIR}/src/app/input/auto_bridge.c
         ${CMAKE_SOURCE_DIR}/src/app/input/bridge_keyboard.c
         ${CMAKE_SOURCE_DIR}/src/app/input/bridge_override.c
+        ${CMAKE_SOURCE_DIR}/src/app/input/bridge_pad_audio.c
         ${CMAKE_SOURCE_DIR}/src/app/input/bridge_request.c
         ${CMAKE_SOURCE_DIR}/src/app/input/bt_pairing.c
         ${CMAKE_SOURCE_DIR}/src/app/input/ctm_bridge_gesture.c
         ${CMAKE_SOURCE_DIR}/src/app/input/device_groups.c
+        ${CMAKE_SOURCE_DIR}/src/app/input/host_pointer.c
         ${CMAKE_SOURCE_DIR}/src/app/input/mouse_seen.c
         ${CMAKE_SOURCE_DIR}/src/app/input/overlay_volume.c
         ${CMAKE_SOURCE_DIR}/src/app/input/touchpad_pointer.c
@@ -41,10 +43,12 @@ target_sources(moonlight-lib PRIVATE
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/bt_panel.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/click_away.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/keyboard_text.c
+        ${CMAKE_SOURCE_DIR}/src/app/ui/common/menu_page.c
+        ${CMAKE_SOURCE_DIR}/src/app/ui/common/pad_hint.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/pad_marks.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/common/type_into_box.c
+        ${CMAKE_SOURCE_DIR}/src/app/ui/common/wheel_scroll.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/launcher/add_server_box.c
-        ${CMAKE_SOURCE_DIR}/src/app/ui/launcher/server_cards.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/launcher/stream_actions.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/settings/auto_bridge_window.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/settings/settings_card.c

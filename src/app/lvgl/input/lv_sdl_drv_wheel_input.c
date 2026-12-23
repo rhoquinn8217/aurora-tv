@@ -7,6 +7,7 @@
 #include "stream/session_events.h"
 #include "ui/root.h"
 #include "ui/ui_input.h"
+#include "ui/common/wheel_scroll.h"   /* This fork */
 #include "lv_gridview.h"
 
 static void sdl_input_read(lv_indev_drv_t *drv, lv_indev_data_t *data);
@@ -93,6 +94,7 @@ static void sdl_input_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
             session_handle_input_event(app->session, &e);
         } else if (wheel_handle_gridview(input, &e.wheel)) {
             /* Page the game grid; do not move group focus or scroll parents. */
+        } else if (wheel_scroll_under_pointer(input->pointer.indev, e.wheel.y)) {   /* This fork: the list under the pointer first. Why: ctmbridge/NOTES.md, "The wheel and the list under the pointer". */
         } else if (wheel_handle_scrollable(input, &e.wheel)) {
             /* Scroll settings / host lists instead of changing focus. */
         } else if (e.wheel.y != 0) {

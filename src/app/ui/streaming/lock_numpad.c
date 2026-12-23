@@ -6,12 +6,13 @@
 #include <stdint.h>
 
 #include "util/font.h"   /* app_fonts_t, which the theme's header names */
+#include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
 #include "stream/input/lock_keys.h"
-#include "ui/common/bt_panel.h"
+#include "ui/common/pad_hint.h"
 #include "ui/common/pad_marks.h"
 #include "ui/root.h"
-#include "ui/streaming/ctm_panel.h"
+#include "ui/streaming/bridge_overlay.h"
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/streaming.controller.h"
 #include "util/i18n.h"
@@ -63,6 +64,18 @@
  * the Options row (2026-11-10). */
 #define NUMPAD_AFTER_GAP LV_DPX(10)
 #define NUMPAD_AFTER_Y (NUMPAD_MARGIN_Y + LV_DPX(327))
+/* ⭐ CLEAR OF UPSTREAM'S STATS PANEL (2026-12-13). Until upstream v1.4.0 the stats sat at
+ * the top right. Since then they are at the top left, pinned over the stream: the
+ * sign-in and User Account Control lists go beside the panel, this far from it, or under
+ * it when it is the bar across the top (list_place).
+ * ⭐ AND DESKTOP MODE'S AT THE TOP RIGHT since 2026-12-18 (rhoquinn8217: "Lets move the
+ * Desktop Mode Key over the stream to the right side if gui now has the stats on the
+ * left side"), as far from the screen's right edge as the others are from its left, and
+ * under the bar, this far, where the bar reaches it.
+ * ⓘ No list is up while the menu is open (lock_numpad_tick), so none keeps off it. From
+ * 2026-12-15 until 2026-12-18 Desktop Mode's stood in the menu beside the stats, and
+ * moved left to keep off the menu's cards (ctmbridge/NOTES.md, "The menu's width"). */
+#define NUMPAD_STATS_GAP LV_DPX(12)
 
 /* ⭐ CLOSE, AT THE RIGHT OF THE LIST'S HEADING (rhoquinn8217, 2026-11-10, at build
  * 668: "Lets put a clickable (x) are the right of the legend. Clear so space after the
@@ -89,13 +102,18 @@
  * need to change to hide"): it hides the list, which the PS button brings back
  * (lock_keys_list_toggle), and changes nothing a button does. Nothing asks: the
  * question is Options held 2 s's alone now. What follows is Close's history. */
-/* Room after the heading's last word, before Hide. */
+/* ⭐ A PIN IN HIDE'S PLACE, IN ALL THREE LISTS SINCE 2026-12-18 (rhoquinn8217: "change
+ * the "Hide" button on the Desktop Mode Legend to a pin icon like the full stats has",
+ * and "yes" to the same in the sign-in and User Account Control lists): upstream's pin
+ * as the full stats panel draws it while pinned, white on a faint dark box (pin_create).
+ * A click on it does what Hide's did. */
+/* Room after the heading's last word, before the pin. */
 #define NUMPAD_HEADING_GAP LV_DPX(12)
 /* The question's width: its words wrap to it. */
 #define NUMPAD_QUESTION_W LV_DPX(330)
 
 static lv_obj_t *s_after;
-static lv_obj_t *s_hide;         /* the list's, gone with it; none with the numpad */
+static lv_obj_t *s_hide;         /* the list's pin, which hides it; gone with it; none with the numpad */
 static lv_obj_t *s_tog_touch;    /* the Mouse category's two choices, gone with the list */
 static lv_obj_t *s_tog_stick;
 static bool s_stick;             /* which of the two the list shows; the touchpad's until chosen */
@@ -104,11 +122,15 @@ static lv_obj_t *s_question;
 static pad_family_t s_question_family;
 static lv_coord_t s_after_y = -1;   /* the list's foot plus the gap; -1 until a list is up */
 static lv_coord_t s_after_at = -1;  /* where the line is now */
+static lv_coord_t s_after_x = -1;   /* and how far across */
+static lv_coord_t s_list_x = -1;    /* where the list is, or last was; -1 until a list is up */
+static lv_coord_t s_list_y = -1;
 static lv_obj_t *s_up;
 static bool s_up_open;
 static pad_family_t s_shown_family;
+static pad_family_t s_shown_look;   /* the set its marks are drawn in (mark_create) */
 static lock_keys_mode_t s_shown_mode;
-static uint32_t s_mouse_taken;   /* the mouse's buttons pressed on Hide, one bit each, until let go */
+static uint32_t s_mouse_taken;   /* the mouse's buttons pressed on one of Aurora's, one bit each, until let go */
 
 /* Into the gesture log, beside the lock keys' own lines. */
 #if defined(TARGET_WEBOS)
@@ -133,6 +155,26 @@ static lv_obj_t *words_create(lv_obj_t *parent, const char *words, const lv_font
     return label;
 }
 
+/* ⭐ A FACE BUTTON IS UPSTREAM'S CAP, in the three lists, the numpad and the question
+ * (rhoquinn8217, 2026-12-19: "Lets ues gui's symbols during testing and we will see if
+ * its feels better"; ui/common/pad_hint.h): its A, B, X and Y or its PlayStation
+ * symbols, as its "Controller layout" says, and on Auto the pad in hand's. The marks
+ * upstream has none for are this fork's (ui/common/pad_marks.h), in the lists' own
+ * colour, in the set that setting asks for too. `family` is the pad in hand's: it says
+ * what a list holds (a touchpad's rows or none), not how a mark is drawn.
+ * ⓘ From 2026-12-14 a face button was this fork's own mark in its own colour
+ * (rhoquinn8217: "Update our Desktop Mode Legend with the gui's colors for xbox button
+ * symbols and our newly colored ps symbols"), the pad in hand's whatever the setting. */
+static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height) {
+    (void) family;
+    ui_button_t face;
+    if (pad_hint_face_at(mark, &face)) {
+        return pad_hint_pad_cap(parent, face, height);
+    }
+    const pad_family_t look = pad_hint_family();
+    return pad_mark_create(parent, mark, look, height, pad_mark_color(mark, look, NUMPAD_MARK));
+}
+
 static void key_create(lv_obj_t *parent, const char *words, bool digit, pad_mark_t mark, pad_family_t family) {
     lv_obj_t *key = box_create(parent);
     lv_obj_set_size(key, NUMPAD_KEY_W, NUMPAD_KEY_H);
@@ -149,7 +191,7 @@ static void key_create(lv_obj_t *parent, const char *words, bool digit, pad_mark
         lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, -NUMPAD_WORD_LIFT);
     }
 
-    lv_obj_t *drawn = pad_mark_create(key, mark, family, NUMPAD_KEY_MARK, NUMPAD_MARK);
+    lv_obj_t *drawn = mark_create(key, mark, family, NUMPAD_KEY_MARK);
     lv_obj_align(drawn, LV_ALIGN_TOP_RIGHT, -NUMPAD_KEY_INSET, NUMPAD_KEY_INSET);
 }
 
@@ -181,7 +223,7 @@ static void mark_row_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t fami
     lv_obj_t *row = row_create(parent);
     lv_obj_t *cell = box_create(row);
     lv_obj_set_size(cell, NUMPAD_MARK_CELL_W, mark_height(mark));
-    lv_obj_t *drawn = pad_mark_create(cell, mark, family, mark_height(mark), NUMPAD_MARK);
+    lv_obj_t *drawn = mark_create(cell, mark, family, mark_height(mark));
     lv_obj_center(drawn);
     words_create(row, words, lv_theme_get_font_small(parent));
 }
@@ -210,9 +252,9 @@ static void pieces_row_create(lv_obj_t *parent, pad_family_t family, const piece
         if (i == 0) {
             lv_obj_t *cell = box_create(row);
             lv_obj_set_size(cell, NUMPAD_MARK_CELL_W, mark_height(pieces[i].mark));
-            lv_obj_center(pad_mark_create(cell, pieces[i].mark, family, mark_height(pieces[i].mark), NUMPAD_MARK));
+            lv_obj_center(mark_create(cell, pieces[i].mark, family, mark_height(pieces[i].mark)));
         } else {
-            pad_mark_create(row, pieces[i].mark, family, mark_height(pieces[i].mark), NUMPAD_MARK);
+            mark_create(row, pieces[i].mark, family, mark_height(pieces[i].mark));
         }
     }
 }
@@ -290,28 +332,35 @@ static lv_obj_t *numpad_create(pad_family_t family) {
 }
 
 void lock_numpad_hide_click(void) {
-    lock_keys_list_hide("Hide clicked");
+    lock_keys_list_hide("the pin clicked");
 }
 
-static void hide_clicked(lv_event_t *event) {
+static void pin_clicked(lv_event_t *event) {
     LV_UNUSED(event);
     lock_numpad_hide_click();
 }
 
-/* Hide, in the heading: its word in a frame, as small as the word. */
-static lv_obj_t *hide_create(lv_obj_t *parent) {
+/* The pin, in the heading: upstream's mark in the stats panel's small icon font, white,
+ * on a box of black at a fifth, as the full stats panel draws its pin while pinned
+ * (streaming.view.c, stats_header_btn). Upstream's box grows past the button as it is
+ * drawn; this one is padded instead, so the heading, which clips what it holds, keeps
+ * all of it. */
+static lv_obj_t *pin_create(lv_obj_t *parent) {
     lv_obj_t *button = box_create(parent);
     lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(button, NUMPAD_KEY_BG, LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_style_border_color(button, NUMPAD_MARK, 0);
-    lv_obj_set_style_border_width(button, LV_DPX(1), 0);
-    lv_obj_set_style_radius(button, LV_DPX(6), 0);
-    lv_obj_set_style_pad_hor(button, LV_DPX(10), 0);
-    lv_obj_set_style_pad_ver(button, LV_DPX(3), 0);
     lv_obj_set_size(button, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    words_create(button, locstr("Hide"), lv_theme_get_font_small(button));
-    lv_obj_add_event_cb(button, hide_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_style_radius(button, LV_DPX(4), 0);
+    lv_obj_set_style_pad_all(button, LV_DPX(5), 0);
+    lv_obj_set_style_bg_color(button, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_20, 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_t *mark = lv_img_create(button);
+    /* The font before the mark: the picture is sized by it. */
+    lv_obj_set_style_text_font(mark, lv_theme_moonlight_get_iconfont_small(mark), 0);
+    lv_obj_set_style_text_color(mark, NUMPAD_TEXT, 0);
+    lv_obj_set_style_text_opa(mark, LV_OPA_COVER, 0);
+    lv_img_set_src(mark, MAT_SYMBOL_PUSH_PIN);
+    lv_obj_add_event_cb(button, pin_clicked, LV_EVENT_CLICKED, NULL);
     return button;
 }
 
@@ -444,7 +493,7 @@ static lv_obj_t *list_create(pad_family_t family, lock_keys_mode_t mode) {
                                    : desktop ? locstr("Desktop: Controller")
                                              : locstr("User Account Control: Controller"),
                                    font);
-    s_hide = hide_create(heading);
+    s_hide = pin_create(heading);
     lv_obj_t *gap = box_create(panel);
     lv_obj_set_size(gap, 1, LV_DPX(2));
     /* ⭐ THE SAME ROWS IN ALL THREE since 2026-11-12 (rhoquinn8217: "Lets consolidate
@@ -563,7 +612,7 @@ static void answer_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family
     lv_obj_set_style_radius(button, LV_DPX(8), 0);
     lv_obj_set_style_pad_hor(button, LV_DPX(10), 0);
     lv_obj_set_style_pad_ver(button, LV_DPX(4), 0);
-    pad_mark_create(button, mark, family, NUMPAD_LEGEND_MARK, NUMPAD_MARK);
+    mark_create(button, mark, family, NUMPAD_LEGEND_MARK);
     words_create(button, words, lv_theme_get_font_small(button));
     lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, NULL);
 }
@@ -654,15 +703,46 @@ static bool after_sign_in(void) {
 #endif
 }
 
+/* Where the list goes: the corner, or clear of upstream's stats panel while that is
+ * shown (NUMPAD_STATS_GAP). Desktop Mode's at the right, the other two at the left. */
+static void list_place(lock_keys_mode_t mode, lv_coord_t *x, lv_coord_t *y) {
+    *x = NUMPAD_MARGIN_X;
+    *y = NUMPAD_MARGIN_Y;
+    lv_area_t stats;
+    const bool stats_up = bridge_overlay_stats_area(&stats);
+    if (mode == LOCK_KEYS_DESKTOP) {
+        /* Its rows are laid out by now or are here, so its width is known. */
+        lv_obj_update_layout(s_up);
+        const lv_coord_t width = lv_obj_get_width(s_up);
+        *x = (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, lv_disp_get_hor_res(NULL) - NUMPAD_MARGIN_X - width);
+        if (stats_up && stats.x2 >= *x && stats.x1 < *x + width) {
+            *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+        }
+        return;
+    }
+    if (!stats_up) {
+        return;
+    }
+    if (lv_area_get_width(&stats) > lv_disp_get_hor_res(NULL) / 2) {
+        *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+    } else {
+        *x = LV_MAX(*x, (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP));
+    }
+}
+
 static void after_show(bool show) {
+    /* ⓘ Under the list, so as far across as the list is. */
+    const lv_coord_t x = s_list_x >= 0 ? s_list_x : NUMPAD_MARGIN_X;
     const lv_coord_t y = s_after_y >= 0 ? s_after_y : NUMPAD_AFTER_Y;
     if (show && s_after == NULL) {
+        s_after_x = x;
         s_after_at = y;
-        s_after = dark_panel_create(NUMPAD_MARGIN_X, y);
+        s_after = dark_panel_create(x, y);
         words_create(s_after, locstr("Devices will be auto bridged after sign in."), lv_theme_get_font_small(s_after));
-    } else if (show && s_after_at != y) {
+    } else if (show && (s_after_at != y || s_after_x != x)) {
+        s_after_x = x;
         s_after_at = y;
-        lv_obj_align(s_after, LV_ALIGN_TOP_LEFT, NUMPAD_MARGIN_X, y);
+        lv_obj_align(s_after, LV_ALIGN_TOP_LEFT, x, y);
     } else if (!show && s_after != NULL) {
         lv_obj_del(s_after);
         s_after = NULL;
@@ -675,17 +755,17 @@ void lock_numpad_tick(void) {
      * screen like window lock and UAC"; until then in the overlay, and over the screen
      * only by the PS button), unless hidden (lock_keys_list_hidden). The question still
      * comes up with the list hidden: Options held asks it.
-     * ⭐ AND DESKTOP MODE'S IN THE OVERLAY, HIDDEN OR NOT (rhoquinn8217, 2026-11-12: "the
-     * legend should always be in the overlay when its turned on. Even if it's hidden, it
-     * should still be in the overlay when Desktop mode is turned on"), as it was before
-     * it went over the screen; not over a panel the overlay opened. */
+     * ⭐ AND NONE WHILE THE MENU IS OPEN, Desktop Mode's as the other two, since 2026-12-18
+     * (rhoquinn8217: "Lets not show the Desktop Mode Legend when the streaming overlay is
+     * open"): the menu blocks the input (ui_should_block_input). From 2026-11-12 until
+     * then Desktop Mode's stood in the menu, hidden or not ("the legend should always be
+     * in the overlay when its turned on. Even if it's hidden, it should still be in the
+     * overlay when Desktop mode is turned on"), but not over a panel the menu opened. */
     if (mode == LOCK_KEYS_OFF) {
         s_stick = false;   /* the touchpad's rows again at the next lock, prompt or Desktop Mode */
     }
     const bool up = lock_keys_active() && !ui_should_block_input();
-    const bool in_overlay =
-        mode == LOCK_KEYS_DESKTOP && streaming_overlay_shown() && !ctm_panel_shown() && !bt_panel_shown();
-    const bool showing = in_overlay || (up && !lock_keys_list_hidden());
+    const bool showing = up && !lock_keys_list_hidden();
     /* ⓘ The line about Auto Bridge is the lock's: a prompt does not hold a bridge
      * back (rhoquinn8217, 2026-11-09: "If the UAC: controller legend is the same, we
      * don't need to have that message"). */
@@ -698,24 +778,45 @@ void lock_numpad_tick(void) {
     }
     const bool open = lock_keys_numpad_open();
     const pad_family_t family = pad_family_current();
+    const pad_family_t look = pad_hint_family();
+    bool measure = false;
     if (s_up == NULL || s_up_open != open || s_shown_family != family || s_shown_mode != mode ||
-        s_shown_stick != s_stick) {
+        s_shown_stick != s_stick || s_shown_look != look) {
         take_down();
         s_up = open ? numpad_create(family) : list_create(family, mode);
         s_up_open = open;
         s_shown_family = family;
+        s_shown_look = look;
         s_shown_mode = mode;
         s_shown_stick = s_stick;
         if (!open) {
+            /* ⓘ A list is made at the corner (list_create). */
+            s_list_x = NUMPAD_MARGIN_X;
+            s_list_y = NUMPAD_MARGIN_Y;
+            measure = true;
+        }
+        if (s_question != NULL) {
+            /* Still over the rest. */
+            lv_obj_move_foreground(s_question);
+        }
+    }
+    if (!open) {
+        /* Asked every pass: the stats panel comes and goes with its pin, and changes
+         * between its two shapes. */
+        lv_coord_t x, y;
+        list_place(mode, &x, &y);
+        if (x != s_list_x || y != s_list_y) {
+            s_list_x = x;
+            s_list_y = y;
+            lv_obj_align(s_up, LV_ALIGN_TOP_LEFT, x, y);
+            measure = true;
+        }
+        if (measure) {
             /* Its rows are laid out now, so its foot is known. */
             lv_obj_update_layout(s_up);
             lv_area_t area;
             lv_obj_get_coords(s_up, &area);
             s_after_y = (lv_coord_t) (area.y2 + 1 + NUMPAD_AFTER_GAP);
-        }
-        if (s_question != NULL) {
-            /* Still over the rest. */
-            lv_obj_move_foreground(s_question);
         }
     }
     question_show(lock_keys_asking());
@@ -741,16 +842,21 @@ bool lock_numpad_hide_up(void) {
  * button and the close button) ... stop the click from clicking what's behind the
  * button"): a click on it went to the PC too. Each by its click area, which takes in
  * a widened one, as the pin's is: the button's own box left a ring around it where the
- * PC was clicked as well. */
+ * PC was clicked as well.
+ * ⭐ And the compact switch upstream v1.4.0 put beside the pin (rhoquinn8217, 2026-12-17:
+ * "DualSense touchpad as mouse using the the TV cursor does not click the stat
+ * full/compact and pin buttons like the mouse does"): not in this list, a touchpad's click
+ * there went to the PC alone and a mouse's to both. */
 static const char *button_at(lv_coord_t x, lv_coord_t y) {
     const struct {
         lv_obj_t *obj;
         const char *name;
     } asks[] = {{s_question, "the question"},
-                {s_hide, "Hide"},
+                {s_hide, "the list's pin"},
                 {s_tog_touch, "the Touchpad choice"},
                 {s_tog_stick, "the Stick choice"},
-                {streaming_stats_pin_shown(), "the stats' pin"}};
+                {streaming_stats_pin_shown(), "the stats' pin"},
+                {streaming_stats_compact_shown(), "the stats' compact switch"}};
     for (int i = 0; i < (int) (sizeof asks / sizeof asks[0]); ++i) {
         if (asks[i].obj == NULL) {
             continue;

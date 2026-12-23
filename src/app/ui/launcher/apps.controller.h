@@ -35,10 +35,17 @@ typedef struct {
     const char *apploader_error;
 
     lv_obj_t *applist, *appload, *apperror;
+    /** Gamepad hints under the game grid (A play, Y options, B top bar). */
+    lv_obj_t *hints;
     lv_obj_t *errortitle, *errorhint, *errordetail;
     lv_obj_t *actions;
 
     lv_obj_t *quit_progress;
+
+    // Set while auto-retrying after Wake-on-LAN: the timer polls the host until it answers or
+    // wake_retry_deadline passes. Both are cleared together by wake_retry_stop().
+    lv_timer_t *wake_retry_timer;
+    uint32_t wake_retry_deadline;
 
     appitem_styles_t appitem_style;
     int col_count;

@@ -1,11 +1,15 @@
 #include "ui/streaming/streaming.controller.h"
 #include "stream/input/session_input.h"
 
+#include "util/bus.h"
 #include "util/i18n.h"
 #include "logging.h"
 #include "input/input_gamepad.h"
 #include "app.h"
 #include "stream/session_priv.h"
+#if TARGET_WEBOS
+#include "platform/webos/dualsense_audio.h"
+#endif
 
 static session_t *current_session = NULL;
 
@@ -13,11 +17,12 @@ static void connection_terminated(int errorCode) {
     if (!current_session) {
         return;
     }
+    current_session->termination_code = errorCode;
     if (errorCode == ML_ERROR_GRACEFUL_TERMINATION) {
         session_interrupt(current_session, false, STREAMING_INTERRUPT_HOST);
     } else {
         commons_log_error("Session", "Connection terminated, errorCode = 0x%x", errorCode);
-        streaming_error(current_session, 0, "Connection terminated, errorCode = 0x%x", errorCode);
+        streaming_error(current_session, 0, translatable("Connection terminated, errorCode = 0x%x"), errorCode);
         session_interrupt(current_session, false, STREAMING_INTERRUPT_NETWORK);
     }
 }
@@ -29,18 +34,25 @@ static void connection_log_message(const char *format, ...) {
     va_end(arglist);
 }
 
+static void connection_status_notice(void *data) {
+    int status = (int) (intptr_t) data;
+    streaming_notice_show(status == CONN_STATUS_POOR ? locstr("Unstable connection.") : NULL);
+}
+
 static void connection_status_update(int status) {
     switch (status) {
         case CONN_STATUS_OKAY:
             commons_log_info("Session", "Connection is okay");
-            streaming_notice_show(NULL);
             break;
         case CONN_STATUS_POOR:
             commons_log_warn("Session", "Connection is poor");
-            streaming_notice_show(locstr("Unstable connection."));
             break;
         default:
-            break;
+            return;
+    }
+    if (current_session) {
+        /* Called on the receive thread; LVGL may only be touched from the main thread. */
+        app_bus_post(current_session->app, connection_status_notice, (void *) (intptr_t) status);
     }
 }
 
@@ -48,10 +60,12 @@ static void connection_stage_failed(int stage, int errorCode) {
     if (!current_session) {
         return;
     }
+    current_session->failed_stage = stage;
     const char *stageName = LiGetStageName(stage);
     commons_log_error("Session", "Connection failed at stage %d (%s), errorCode = %d (%s)", stage, stageName, errorCode,
                       strerror(errorCode));
-    streaming_error(current_session, errorCode, "Connection failed at stage %d (%s), errorCode = %d (%s)", stage,
+    streaming_error(current_session, errorCode,
+                    translatable("Connection failed at stage %d (%s), errorCode = %d (%s)"), stage,
                     stageName, errorCode, strerror(errorCode));
 }
 
@@ -99,6 +113,29 @@ static void connection_set_mic_led(uint16_t controllerNumber, uint8_t ledState) 
     app_input_gamepad_set_mic_led(&current_session->app->input, controllerNumber, ledState);
 }
 
+#if TARGET_WEBOS
+/* Control receive thread, every 5 ms per pad: only copies into the pad's queue. */
+static void connection_controller_haptics(uint16_t controllerNumber, uint32_t sequence, const uint8_t *pcm,
+                                          uint16_t frames) {
+    dualsense_audio_push_haptics(controllerNumber, sequence, pcm, frames);
+}
+
+static void connection_controller_speaker(uint16_t controllerNumber, uint64_t speakerOwner, uint32_t generation,
+                                          uint32_t sequence, uint64_t samplePosition, uint16_t flags,
+                                          const uint8_t *pcm, uint16_t frames) {
+    (void) samplePosition;
+    dualsense_audio_push_speaker(controllerNumber, speakerOwner, generation, sequence, flags, pcm, frames);
+}
+#endif
+
+ConnListenerControllerSpeakerPcm session_connection_speaker_callback(void) {
+#if TARGET_WEBOS
+    return app_configuration->dualsense_audio ? connection_controller_speaker : NULL;
+#else
+    return NULL;
+#endif
+}
+
 static void connection_set_hdr(bool hdrEnabled) {
     if (!current_session) {
         return;
@@ -128,6 +165,10 @@ CONNECTION_LISTENER_CALLBACKS connection_callbacks = {
 
 CONNECTION_LISTENER_CALLBACKS *session_connection_callbacks_prepare(session_t *session) {
     current_session = session;
+#if TARGET_WEBOS
+    /* Advertised to the host (session feature 0x04); each pad still opts in on arrival. */
+    connection_callbacks.controllerHaptics = app_configuration->dualsense_audio ? connection_controller_haptics : NULL;
+#endif
     return &connection_callbacks;
 }
 

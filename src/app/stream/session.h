@@ -64,6 +64,8 @@ typedef struct AUDIO_INFO {
 
 typedef struct session_config_t {
     STREAM_CONFIGURATION stream;
+    /** HDR requested and the decoder supports it; a 10-bit stream without it is 10-bit SDR. */
+    bool hdr;
     bool sops;
     bool view_only;
     bool local_audio;
@@ -82,13 +84,17 @@ typedef struct session_config_t {
 extern int streaming_errno;
 extern char streaming_errmsg[];
 
+/** streaming_errno of a running stream the host ended and said why (Rubylight). */
+#define STREAMING_ERROR_HOST_ENDED (-1000)
+
 typedef struct app_t app_t;
 typedef struct app_settings_t app_settings_t;
 typedef struct session_t session_t;
 
 #include "stream/input/session_input.h"
 
-session_t *session_create(app_t *app, const app_settings_t *config, const SERVER_DATA *server, const APP_LIST *gs_app);
+session_t *session_create(app_t *app, const app_settings_t *config, const SERVER_DATA *server, const APP_LIST *gs_app,
+                          bool force_relaunch);
 
 stream_input_t *session_get_input(session_t *session);
 
@@ -107,9 +113,13 @@ bool session_has_input(session_t *session);
 
 void session_toggle_vmouse(session_t *session);
 
+bool session_is_vmouse_active(session_t *session);
+
 void session_screen_keyboard_opened(session_t *session);
 
 void session_screen_keyboard_closed(session_t *session);
+
+void session_set_mouse_grab(session_t *session, bool grab);
 
 bool session_accepting_input(session_t *session);
 
@@ -122,3 +132,9 @@ void streaming_enter_overlay(session_t *session, int x, int y, int w, int h);
 void streaming_set_hdr(session_t *session, bool hdr);
 
 void streaming_error(session_t *session, int code, const char *fmt, ...);
+
+/**
+ * Adds the host's reason (RustHostLastFailure) to the stream's error message; nothing when reason
+ * is NULL or empty. A stream that ended without an error yet becomes STREAMING_ERROR_HOST_ENDED.
+ */
+void streaming_error_add_host_reason(session_t *session, const char *reason);

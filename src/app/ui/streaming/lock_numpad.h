@@ -6,11 +6,15 @@
  *
  * The list at the top left, the numpad to the right of Windows' login prompt, off the
  * prompt either way (their photo of the lock screen, 2026-11-01: "place it to the right
- * of the login prompt"), each button in its mark (ui/common/pad_marks.h), up for as long
+ * of the login prompt"), each button in its mark (ui/common/pad_marks.h; a face button in
+ * upstream's cap since 2026-12-19, lock_numpad.c, mark_create), up for as long
  * as Windows is locked. It asks for no choice and it is not timed: the four seconds of
  * every other message do not fit something read while using it. ⓘ It takes no input, on
  * the system layer as the notices are. It goes while the overlay or the keyboard has
- * the input, and comes back as they close, as it was.
+ * the input, and comes back as they close, as it was. ⭐ Clear of upstream's stats panel
+ * while that is shown (2026-12-13): since upstream v1.4.0 the panel is at the top left too,
+ * and the list goes beside it, or under it when it is the bar across the top. ⭐ Desktop
+ * Mode's list at the top right since 2026-12-18, under the bar where the bar reaches it.
  *
  * ⭐ AND ONE LINE UNDER THE LIST, UP THE SAME WAY, while something ticked waits for the
  * unlock (rhoquinn8217, 2026-11-01: "Since we now have a word that can be read from
@@ -50,14 +54,15 @@ const char *lock_numpad_state(void);
 /* Is the line about Auto Bridge up? For the control port. */
 bool lock_numpad_after_up(void);
 
-/* Is the Hide button up (at the right of the list's heading, in all three lists; the
- * numpad has none)? For the control port. */
+/* Is the pin that hides the list up (at the right of the list's heading, in all three
+ * lists; the numpad has none)? A button reading "Hide" until 2026-12-18. For the control
+ * port. */
 bool lock_numpad_hide_up(void);
 
 /* Is the question a close raises up? For the control port. */
 bool lock_numpad_question_up(void);
 
-/* Is this point of the screen on what asks to be clicked: Hide, the Mouse category's two
+/* Is this point of the screen on what asks to be clicked: the list's pin, the Mouse category's two
  * choices (the Touchpad's and the Stick's), or the question (all
  * of it, so a click on its words reaches nothing behind)? For the touchpad's click in a
  * stream, which only Aurora's own pointer can bring there (input/touchpad_pointer.h),
@@ -76,9 +81,10 @@ bool lock_numpad_mouse_takes(int button, bool down, lv_coord_t x, lv_coord_t y);
  * control port. */
 lv_coord_t lock_numpad_after_at(void);
 
-/* What a click on Hide does: the list hidden, until the PS button brings it back
- * (lock_keys_list_hide). Nothing asks: the question is Options held 2 s's alone since
- * 2026-11-12, when Close became Hide. The control port's `numpad hide` as well. */
+/* What a click on the list's pin does (Hide's until 2026-12-18): the list hidden, until
+ * the PS button brings it back (lock_keys_list_hide). Nothing asks: the question is
+ * Options held 2 s's alone since 2026-11-12, when Close became Hide. The control port's
+ * `numpad hide` as well. */
 void lock_numpad_hide_click(void);
 
 /* Where it is, on the screen. False when nothing is up. */

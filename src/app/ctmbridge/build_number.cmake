@@ -36,6 +36,7 @@ configure_file(${CMAKE_SOURCE_DIR}/src/app/app_version.h.in ${CMAKE_BINARY_DIR}/
 # !! no build number. tests/merge-guard.sh compares this list with the tree.
 set(VERSION_SOURCES
         ${CMAKE_SOURCE_DIR}/src/app/app.c
+        ${CMAKE_SOURCE_DIR}/src/app/backend/backend_gs.c
         ${CMAKE_SOURCE_DIR}/src/app/control_server.c
         ${CMAKE_SOURCE_DIR}/src/app/crash_recorder.c
         ${CMAKE_SOURCE_DIR}/src/app/ui/help/help.dialog.c)

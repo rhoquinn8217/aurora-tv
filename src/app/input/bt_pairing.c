@@ -109,6 +109,8 @@ static int call_thread(void *data) {
     return 0;
 }
 
+static char *call_waited(const char *uri, const char *method, const char *payload);
+
 char *bt_pairing_call(const char *method, const char *payload) {
     bool known = false;
     for (size_t i = 0; i < sizeof s_methods / sizeof s_methods[0]; i++) {
@@ -120,6 +122,14 @@ char *bt_pairing_call(const char *method, const char *payload) {
     if (!known) {
         return NULL;
     }
+    char uri[96];
+    snprintf(uri, sizeof uri, BT_SERVICE "%s", method);
+    return call_waited(uri, method, payload);
+}
+
+/* One call to `uri`, waited for at most BT_WAIT_MS; `method` names it in the
+ * log. Its reply, which the caller frees, or NULL. */
+static char *call_waited(const char *uri, const char *method, const char *payload) {
     if (payload == NULL || payload[0] == '\0') {
         payload = "{}";
     }
@@ -127,7 +137,7 @@ char *bt_pairing_call(const char *method, const char *payload) {
     if (call == NULL) {
         return NULL;
     }
-    snprintf(call->uri, sizeof call->uri, BT_SERVICE "%s", method);
+    snprintf(call->uri, sizeof call->uri, "%s", uri);
     call->payload = strdup(payload);
     call->mutex = SDL_CreateMutex();
     call->cond = SDL_CreateCond();
@@ -933,12 +943,50 @@ void bt_pairing_pair(const char *addr) {
     enqueue(JOB_PAIR, addr, name);
 }
 
+/* ---------------------------------------------------------------------------
+ * webOS 26 and later: the TV's own Bluetooth page (bt_pairing.h).
+ * ------------------------------------------------------------------------- */
+
+/* The Settings app's own link to its Bluetooth page: it looks `target` up in a
+ * table of its own (ConnectBluetooth: General, ExternalDevice, ConnectBluetooth)
+ * and opens its first page for a name it does not know. Straight on Connect
+ * Bluetooth Controller on webOS 8.3 and 9.2.4 (2026-10-29). */
+#define TV_PAGE_URI "luna://com.webos.applicationManager/launch"
+#define TV_PAGE_PAYLOAD "{\"id\":\"com.palm.app.settings\",\"params\":{\"target\":\"ConnectBluetooth\"}}"
+
+bool bt_pairing_tv_page_only(void) {
+    return global != NULL && global->os_info.version.major >= 11;
+}
+
+bool bt_pairing_open_tv_page(void) {
+    /* ⓘ The call and its reply go to the log as every call here does: a refusal
+     * would leave the button doing nothing, so the log is where it shows. */
+    char *reply = call_waited(TV_PAGE_URI, "launch", TV_PAGE_PAYLOAD);
+    jdomparser_ref parser = NULL;
+    jvalue_ref root = parse_reply(reply, &parser);
+    const bool opened = bool_member(root, "returnValue") == 1;
+    if (parser != NULL) {
+        jdomparser_release(&parser);
+    }
+    free(reply);
+    bt_log("the TV's Bluetooth page: %s", opened ? "opened" : "NOT opened");
+    return opened;
+}
+
 #else
 
 char *bt_pairing_call(const char *method, const char *payload) {
     (void) method;
     (void) payload;
     return NULL;
+}
+
+bool bt_pairing_tv_page_only(void) {
+    return false;
+}
+
+bool bt_pairing_open_tv_page(void) {
+    return false;
 }
 
 void bt_pairing_set_listener(void (*changed)(void)) {

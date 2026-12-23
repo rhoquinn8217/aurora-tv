@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include <assert.h>
 
 #include <opus_multistream.h>
@@ -9,6 +10,9 @@
 #include "stream/session_priv.h"
 #include "logging.h"
 #include "config.h"
+#include "app.h"
+#include "app_settings.h"
+#include "util/i18n.h"
 
 #define SAMPLES_PER_FRAME  240
 
@@ -48,7 +52,15 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
                          opusConfig->mapping[0], opusConfig->mapping[1], opusConfig->mapping[2],
                          opusConfig->mapping[3], opusConfig->mapping[4], opusConfig->mapping[5]);
     }
-    if (session->audio_cap.codecs & SS4S_AUDIO_OPUS &&
+    int pcm_layout = SURROUND_51_PASSTHROUGH;
+#if TARGET_WEBOS
+    /* Opt-in escape hatch (#80): NDL Opus 5.1 cuts out on some eARC bars while PCM does not.
+     * Passthrough stays the default because it is the verified 5.1 speaker mapping. */
+    if (opusConfig->channelCount == 6 && app_configuration != NULL) {
+        pcm_layout = app_configuration->surround_51_mode;
+    }
+#endif
+    if (pcm_layout == SURROUND_51_PASSTHROUGH && session->audio_cap.codecs & SS4S_AUDIO_OPUS &&
         SS4S_GetAudioPreferredCodecs(&info) & SS4S_AUDIO_OPUS) {
         codec = SS4S_AUDIO_OPUS;
         decoder = NULL;
@@ -60,8 +72,23 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
         codecDataLen = opus_head_serialize(opusConfig, buffer);
     } else {
         int rc;
+        /* Decoding with the host's own mapping yields WAVE order (FL FR C LFE SL SR) whatever
+         * mapping the host chose. Output channel i is mapping[i], so permuting the mapping
+         * reorders the PCM for free. */
+        unsigned char mapping[AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT];
+        memcpy(mapping, opusConfig->mapping, sizeof(mapping));
+        if (pcm_layout == SURROUND_51_PCM) {
+            /* NDL slots FL RR FR RL C LFE, from WAVE FL(0) FR(1) C(2) LFE(3) RL(4) RR(5). */
+            mapping[0] = opusConfig->mapping[0];
+            mapping[1] = opusConfig->mapping[5];
+            mapping[2] = opusConfig->mapping[1];
+            mapping[3] = opusConfig->mapping[4];
+            mapping[4] = opusConfig->mapping[2];
+            mapping[5] = opusConfig->mapping[3];
+            commons_log_info("Session", "5.1 decoded in client, PCM slots FL RR FR RL C LFE");
+        }
         decoder = opus_multistream_decoder_create(opusConfig->sampleRate, opusConfig->channelCount, opusConfig->streams,
-                                                  opusConfig->coupledStreams, opusConfig->mapping, &rc);
+                                                  opusConfig->coupledStreams, mapping, &rc);
         if (rc != 0) {
             return rc;
         }
@@ -77,7 +104,7 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
     audio_stream_info.format = SS4S_AudioCodecName(codec);
     switch (audioConfiguration) {
         case AUDIO_CONFIGURATION_STEREO:
-            audio_stream_info.channels = "Stereo";
+            audio_stream_info.channels = locstr("Stereo");
             break;
         case AUDIO_CONFIGURATION_51_SURROUND:
             audio_stream_info.channels = "5.1ch";
@@ -86,7 +113,7 @@ static int aud_init(int audioConfiguration, const POPUS_MULTISTREAM_CONFIGURATIO
             audio_stream_info.channels = "7.1ch";
             break;
         default:
-            audio_stream_info.channels = "Unknown";
+            audio_stream_info.channels = locstr("Unknown");
             break;
     }
     info.codec = codec;
@@ -190,13 +217,22 @@ AUDIO_RENDERER_CALLBACKS ss4s_aud_callbacks = {
         .init = aud_init,
         .cleanup = aud_cleanup,
         .decodeAndPlaySample = aud_feed,
-#if TARGET_WEBOS
-        /* No direct submit: the webOS backend may transcode surround Opus, and
-         * running that on the RTP receive thread stalls socket reads long enough
-         * to lose audio packets at 4K bitrates (#59, #66). Limelight's own
-         * decoder thread absorbs the cost. */
-        .capabilities = 0,
-#else
         .capabilities = CAPABILITY_DIRECT_SUBMIT,
-#endif
 };
+
+void session_audio_prepare_callbacks(void) {
+#if TARGET_WEBOS
+    /*
+     * Opus passthrough (the default) hands each packet to NDL as is, so it runs on the RTP
+     * receive thread like upstream moonlight-tv and punktfunk do. Without direct submit Limelight
+     * queues audio in a 30-packet (150 ms) LBQ and, when the decoder thread falls behind (it
+     * waits on the NDL lock the 4K video feed also holds), flushes the WHOLE queue: a 150 ms cut.
+     * Direct submit was turned off in v1.2.3, the first version #108 reports cuts on.
+     *
+     * Only PCM mode decodes Opus here; keep that off the receive thread (#59, #66).
+     */
+    bool client_decode = app_configuration != NULL && app_configuration->surround_51_mode == SURROUND_51_PCM;
+    ss4s_aud_callbacks.capabilities = client_decode ? 0 : CAPABILITY_DIRECT_SUBMIT;
+    commons_log_info("Session", "Audio feed on %s", client_decode ? "Limelight decoder thread" : "receive thread");
+#endif
+}

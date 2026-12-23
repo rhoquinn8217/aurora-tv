@@ -13,7 +13,7 @@ static void place_apply(void) {
     if (s_panel != NULL) {
         lv_obj_align(s_panel, s_top ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID, 0, 0);
     }
-    /* The tabs go to the edge that faces the middle now, Move with its new words. */
+    /* The Move tab goes to the edge that faces the middle now, with its new words. */
     keyboard_tabs_place();
     /* A window it types into moves to the space it leaves (ui/common/keyboard_text.h). */
     keyboard_text_place();

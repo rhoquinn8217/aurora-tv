@@ -9,15 +9,15 @@
  * controller walks it: for a computer's name, or an address the number pad
  * cannot type.
  *
- * ⓘ It is the stream's keyboard, opened with no stream: the same keys, Move and
- * Close, and the same buttons. The d-pad and Cross walk and press the keys, L1
- * and R1 move the cursor, L2 switches to the &123 keys, Triangle types a space,
+ * ⓘ It is the stream's keyboard, opened with no stream: the same keys, Move, and
+ * the same buttons, upstream's since its 1.6.0. The d-pad and Cross walk and press
+ * the keys, L1 types a space, R1 switches the layout, Triangle latches Shift,
  * Square is Backspace, Options is Enter, Circle closes it and Create moves it.
  * What a key would send to a host goes into the box instead
- * (keyboard_text_send): a letter, a number or a symbol the box accepts,
- * Backspace and Delete, and the arrows, Home and End for the cursor. Enter and
- * Esc close it, Enter as the window's OK would want it. Nothing reaches a host:
- * there is none.
+ * (keyboard_text_send): a letter, a number or a symbol the box accepts, the
+ * number pad's digits and dot, Backspace and Delete, and the arrows, Home and End
+ * for the cursor. Enter and Esc close it, Enter as the window's OK would want it,
+ * and so does the keyboard's own Close key. Nothing reaches a host: there is none.
  *
  * ⓘ The window stays in view: it moves into the part of the screen the keyboard
  * leaves free, and follows the keyboard when it moves. */
@@ -43,10 +43,10 @@ void keyboard_text_close(bool enter);
 /* Gone without telling `closed`: for a window that goes away under it. */
 void keyboard_text_drop(void);
 
-/* For soft_keyboard.c: a key it would send to a host, `shift` as it is sent.
- * True while this keyboard is up, the key gone into the box; false otherwise,
- * and the stream's keyboard sends it as before. */
-bool keyboard_text_send(short vk, bool down, bool shift);
+/* For soft_keyboard.c: a key it would send to a host, `shift` as it is sent and
+ * `caps` its Caps Lock. True while this keyboard is up, the key gone into the box;
+ * false otherwise, and the stream's keyboard sends it as before. */
+bool keyboard_text_send(short vk, bool down, bool shift, bool caps);
 
 /* For lvgl/input/lv_drv_sdl_key.c: a controller's button while it is up. True
  * when it was done here; false for the d-pad and Cross, which go on as the

@@ -401,6 +401,12 @@ msgstr "Não envia mouse, teclado ou controle para o computador host."
 msgid "Capture system keys"
 msgstr "Capturar teclas do sistema"
 
+msgid "Send Home button to the computer"
+msgstr "Enviar botão Home para o computador"
+
+msgid "On: the remote's Home button works as the Windows Home key during a stream. Off: it opens the TV home screen."
+msgstr "Ligado: o botão Home do controle funciona como a tecla Home do Windows durante o stream. Desligado: abre a tela inicial da TV."
+
 #: src/app/ui/settings/panes/input.pane.c:50
 msgid "Capture and send system keys (e.g. Meta/Win key) to host computer."
 msgstr "Capturar e enviar teclas do sistema (ex.: tecla Win/Meta) ao computador host."
@@ -915,3 +921,227 @@ msgstr "total"
 msgid "not available"
 msgstr "indisponível"
 
+
+msgid "Audio and video backend changes take effect after restarting the app. Restart now?"
+msgstr "Mudanças no backend de áudio e vídeo só valem após reiniciar o app. Reiniciar agora?"
+
+msgid "Audio buffer (5.1 passthrough)"
+msgstr "Buffer de áudio (5.1 passthrough)"
+
+
+msgid "5.1 audio mode"
+msgstr "Modo de áudio 5.1"
+
+msgid "Off (Opus passthrough)"
+msgstr "Desligado (passthrough Opus)"
+
+msgid "PCM (other soundbars)"
+msgstr "PCM (outras soundbars)"
+
+msgid "PCM avoids cuts on some soundbars but may mix channels on LG bars."
+msgstr "O PCM evita cortes em algumas soundbars, mas pode misturar canais em soundbars LG."
+
+msgid "Sequential audio timestamps"
+msgstr "Carimbos de áudio sequenciais"
+
+msgid "Fixes 5.1 passthrough cutting out. Turn off only to compare."
+msgstr "Corrige os cortes do 5.1 em passthrough. Desligue só para comparar."
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Playing"
+msgstr "Em jogo"
+
+msgid "Block LG Gaming Portal while streaming"
+msgstr "Bloquear o LG Gaming Portal durante o stream"
+
+msgid "Stops the gamepad View button from opening the Gaming Portal (webOS 26). The remote's Settings and \"...\" buttons also stop working during the stream."
+msgstr "Impede que o botão View do gamepad abra o Gaming Portal (webOS 26). Os botões de configurações e \"...\" do controle remoto também deixam de funcionar durante o stream."
+
+msgid "Now playing"
+msgstr "Jogando agora"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Shortcuts"
+msgstr "Atalhos"
+
+msgid "Stats"
+msgstr "Estatísticas"
+
+msgid "Select"
+msgstr "Selecionar"
+
+msgid "Return to game"
+msgstr "Voltar ao jogo"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Delete"
+msgstr "Excluir"
+
+msgid "Add shortcut"
+msgstr "Adicionar atalho"
+
+msgid "Pick up to 4 keys"
+msgstr "Escolha até 4 teclas"
+
+msgid "New shortcut"
+msgstr "Novo atalho"
+
+msgid "Save"
+msgstr "Salvar"
+
+msgid "Play"
+msgstr "Jogar"
+
+msgid "Options"
+msgstr "Opções"
+
+msgid "Menu"
+msgstr "Menu"
+
+msgid "Task Manager"
+msgstr "Gerenciador de Tarefas"
+
+msgid "Switch window"
+msgstr "Alternar janela"
+
+msgid "Close window"
+msgstr "Fechar janela"
+
+msgid "Start menu"
+msgstr "Menu Iniciar"
+
+msgid "Show desktop"
+msgstr "Mostrar área de trabalho"
+
+msgid "Game Bar"
+msgstr "Barra de Jogo"
+
+msgid "Record that"
+msgstr "Gravar o momento"
+
+msgid "Screenshot"
+msgstr "Captura de tela"
+
+msgid "Delete the shortcut \"%s\"?"
+msgstr "Excluir o atalho \"%s\"?"
+
+msgid "Game options"
+msgstr "Opções do jogo"
+
+msgid "DualSense haptics and speaker"
+msgstr "Vibração háptica e alto-falante do DualSense"
+
+msgid ""
+"Waveform haptics and controller speaker audio from Vibepollo, for a DualSense "
+"on a USB cable or Bluetooth. Reconnect the controller after changing this."
+msgstr ""
+"Vibração háptica por forma de onda e áudio do alto-falante do controle vindos do Vibepollo, "
+"para um DualSense no cabo USB ou por Bluetooth. Reconecte o controle depois de mudar isto."
+
+msgid "%s held: next key, or %s again to send it alone"
+msgstr "%s fixa: próxima tecla, ou %s de novo para enviá-la sozinha"
+
+msgid "Change"
+msgstr "Alterar"
+
+msgid "English (US)"
+msgstr "Inglês (EUA)"
+
+msgid "Keyboard %s"
+msgstr "Teclado %s"
+
+msgid "Layout"
+msgstr "Layout"
+
+msgid "Left/Right: adjust"
+msgstr "Esquerda/direita: ajustar"
+
+msgid "On-screen keyboard layout"
+msgstr "Layout do teclado na tela"
+
+msgid "Portuguese (Brazil, ABNT2)"
+msgstr "Português (Brasil, ABNT2)"
+
+msgid "Space"
+msgstr "Espaço"
+
+msgid "Type"
+msgstr "Digitar"
+
+msgid "On"
+msgstr "Ligado"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Performance statistics"
+msgstr "Estatísticas de desempenho"
+
+msgid "Statistics style"
+msgstr "Estilo das estatísticas"
+
+msgid "Compact"
+msgstr "Compacto"
+
+msgid "Detailed"
+msgstr "Detalhado"
+
+msgid "Show statistics at start"
+msgstr "Mostrar estatísticas ao iniciar"
+
+msgid "Mouse mode (the controller moves the pointer)"
+msgstr "Modo mouse (o controle move o ponteiro)"
+
+msgid "Keyboard layout (match the PC's)"
+msgstr "Layout do teclado (igual ao do PC)"
+
+msgid "On-screen log"
+msgstr "Log na tela"
+
+msgid "Brightness"
+msgstr "Brilho"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "Saturation"
+msgstr "Saturação"
+
+msgid "Color temperature"
+msgstr "Temperatura de cor"
+
+msgid "Warmer"
+msgstr "Mais quente"
+
+msgid "Cooler"
+msgstr "Mais frio"
+
+msgid "Reset picture"
+msgstr "Redefinir imagem"
+
+msgid "Back to the TV's own picture"
+msgstr "Voltar à imagem da própria TV"
+
+msgid "Needs a rooted TV (Homebrew Channel)"
+msgstr "Requer TV com root (Homebrew Channel)"
+
+msgid "All settings"
+msgstr "Todas as configurações"
+
+msgid "Pick the layout your PC uses. Keys are sent by position, so the PC's layout decides the character. %s switches it inside the keyboard too."
+msgstr "Escolha o layout que o seu PC usa. As teclas são enviadas pela posição, então o layout do PC decide o caractere. O %s também troca o layout dentro do teclado."
+
+msgid "Enter"
+msgstr "Enter"
+
+msgid "Controller layout"
+msgstr "Layout do controle"
+
+msgid "The button icons in menus, hints and the on-screen keyboard."
+msgstr "Os ícones dos botões nos menus, nas dicas e no teclado na tela."

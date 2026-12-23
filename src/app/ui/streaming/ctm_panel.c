@@ -32,6 +32,7 @@
 #include "bridge_prompt.h"
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
+#include "ui/common/menu_page.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -50,14 +51,26 @@ static void ctm_panel_refresh(void);
 static void ctm_request_refresh(void);
 static void open_ctm_panel(lv_event_t *event);
 
-#define CTM_COL_CARD     lv_color_hex(0x12181d)
-#define CTM_COL_SIDEBAR  lv_color_hex(0x1a232b)
-#define CTM_COL_ROW      lv_color_hex(0x232f39)
-#define CTM_COL_FOCUS    lv_color_hex(0x2563eb)
-#define CTM_COL_BORDER   lv_color_hex(0x2a3540)
-#define CTM_COL_TXT      lv_color_hex(0xf5f8fa)
-#define CTM_COL_SUB      lv_color_hex(0x95a3b0)
+/* ⭐ THE STREAM MENU'S COLOURS, SINCE 2026-12-15 (rhoquinn8217, 2026-12-14: "Change
+ * the USB Bridge Overlay panel to use or look like gui's side panel"). The panel is a
+ * page of that menu now (ui/common/menu_page.h): a row is one of the menu's cards, the
+ * ring round it is the menu's ring, and the greys are the menu's.
+ * ⓘ Until then it had a blue-grey set of its own, from before the menu was a panel:
+ * the box 0x12181d, its list 0x1a232b, a row 0x232f39, the edges 0x2a3540, the words
+ * 0xf5f8fa and 0x95a3b0, and a deeper focus blue, 0x2563eb. */
+#define CTM_COL_ROW      MENU_PAGE_CARD
+#define CTM_COL_ROW_FOCUS MENU_PAGE_CARD_FOCUS
+#define CTM_COL_FOCUS    MENU_PAGE_RING
+/* An unlit badge's edge, and BASIC's fill when it is the lit one: a step up from a
+ * card, under the focus too. */
+#define CTM_COL_BORDER   lv_color_hex(0x3a4150)
+#define CTM_COL_ON_BASIC lv_color_hex(0xC8CCD4)
+#define CTM_COL_TXT      lv_color_white()
+#define CTM_COL_SUB      MENU_PAGE_SUB
 #define CTM_COL_OK       lv_color_hex(0x35c46a)
+/* Which side the status line under the title starts from: each of its lines, where
+ * it wraps. */
+#define CTM_STATUS_ALIGN LV_FLEX_ALIGN_START
 /* ⭐ The bridged state and the action that produces it, in one colour.
  *
  * ⛔ Green was tried and rejected 2026-08-20: it is the colour every other part
@@ -92,7 +105,7 @@ static lv_obj_t   *s_ctm_actions    = NULL;
 static lv_obj_t   *s_ctm_btn_plugall = NULL;
 static lv_obj_t   *s_ctm_btn_unplugall = NULL;
 static uint32_t    s_ctm_actions_sig = 0xffffffffu;
-static lv_obj_t   *s_ctm_close_btn  = NULL;   /* the X in the title row; in the nav group */
+static lv_obj_t   *s_ctm_close_btn  = NULL;   /* the back button before the title (an X until 2026-12-15); in the nav group */
 static lv_obj_t   *s_ctm_status_lbl = NULL;   /* "USB Server: <addr> -" */
 static lv_obj_t   *s_ctm_state_lbl  = NULL;   /* ONLINE / OFFLINE, the only coloured part */
 /* ⭐ The same fact the label shows, kept so the rows and Bridge All can act on
@@ -654,24 +667,6 @@ static void ctm_release_all(void) {
 }
 
 
-/* A native-looking button: reuses the streaming action-bar style (rounded,
- * shadow, blue focus outline) so panel buttons match the rest of the app
- * instead of looking improvised. */
-static lv_obj_t *ctm_nice_btn(lv_obj_t *parent, const char *text, lv_color_t bg) {
-    lv_obj_t *btn = lv_btn_create(parent);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);   /* Back bubbles to the container */
-    lv_obj_add_style(btn, &s_ctm_owner->overlay_button_style, 0);
-    lv_obj_add_style(btn, &s_ctm_owner->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_bg_color(btn, bg, 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_t *l = lv_label_create(btn);
-    lv_obj_add_style(l, &s_ctm_owner->overlay_button_label_style, 0);
-    lv_label_set_text(l, text);
-    lv_obj_center(l);
-    return btn;
-}
-
-
 /* ⭐⭐ THE FOCUS IS A RING ON THE ROW'S SET BADGE, NOT A BLUE ROW
  * (rhoquinn8217, 2026-11-11: "focus should go on the either BASIC or FULL
  * feature set and the row should not highlight blue", and of the picture,
@@ -719,7 +714,7 @@ static void ctm_dev_focus_cb(lv_event_t *e) {
 }
 
 /* ⭐ And off again when the focus leaves the rows, for Bridge All, Release All
- * or the X: a ring left behind would say a row still has the focus.
+ * or the back button: a ring left behind would say a row still has the focus.
  * ⓘ Moving from row to row clears it here and paints the next one above. */
 static void ctm_dev_defocus_cb(lv_event_t *e) {
     LV_UNUSED(e);
@@ -812,7 +807,8 @@ static void ctm_nav_cancel_cb(lv_event_t *e) {
     ctm_request_close();
 }
 
-/* The close corner was pressed, by pointer or by Select. */
+/* The back button (the close corner, an X until 2026-12-15) was pressed, by pointer
+ * or by Select. */
 static void ctm_close_click_cb(lv_event_t *e) {
     LV_UNUSED(e);
     ctm_request_close();
@@ -904,8 +900,9 @@ static lv_obj_t *ctm_make_badge(lv_obj_t *parent, const char *text, bool lit,
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, LV_STATE_PRESSED);
     /* ⭐ The focus ring (ctm_paint_focus_ring), on the lit badge of the focused
      * row only: the light blue of the panel's own buttons' focus outline.
-     * ⓘ LV_DPX(2) wide and LV_DPX(1) out, inside the row's LV_DPX(4) of
-     * padding; the boxes between the badge and the row do not clip it. */
+     * ⓘ LV_DPX(2) wide and LV_DPX(1) out, inside the row's LV_DPX(5) of
+     * padding and clear of the row's own ring; the boxes between the badge
+     * and the row do not clip it. */
     lv_obj_set_style_outline_color(badge, lv_palette_lighten(LV_PALETTE_BLUE, 3), LV_STATE_USER_1);
     lv_obj_set_style_outline_width(badge, LV_DPX(2), LV_STATE_USER_1);
     lv_obj_set_style_outline_pad(badge, LV_DPX(1), LV_STATE_USER_1);
@@ -938,35 +935,43 @@ static lv_obj_t *ctm_make_dev_row(const device_group_t *g, int idx) {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_gap(row, 0, 0);
-    lv_obj_set_style_pad_hor(row, LV_DPX(10), 0);
-    /* ⭐ Tighter than it was. ⛔ Two lines per row makes a short list long, and
-     * the padding was sized for the one-line version. ⓘ The gap between the two
-     * lines is cut too -- see the pad_gap below. */
-    lv_obj_set_style_pad_ver(row, LV_DPX(4), 0);
-    lv_obj_set_style_radius(row, LV_DPX(6), 0);
-    /* A border, so a row reads as a raised thing rather than a band of colour. */
-    lv_obj_set_style_border_width(row, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x3a4854), 0);
+    /* ⭐ ONE OF THE MENU'S CARDS, SINCE 2026-12-15 (ui/common/menu_page.h): a card's
+     * colour, the corners of a row in the menu's Shortcuts list, and round it the
+     * place of the menu's ring, LV_DPX(3) of edge that shows only with the focus.
+     * ⓘ So the row has lost the thin edge that made it "a raised thing rather than a
+     * band of colour": on the menu's dark page a card stands out without one, as the
+     * menu's own do.
+     * ⓘ With that edge the words start LV_DPX(12) in and LV_DPX(8) down, where they
+     * started 11 and 5. The padding was cut to 4 on 2026-08-20, when two lines a row
+     * made a short list long; the page has the screen's height for its list now. */
+    lv_obj_set_style_pad_hor(row, LV_DPX(9), 0);
+    lv_obj_set_style_pad_ver(row, LV_DPX(5), 0);
+    lv_obj_set_style_radius(row, LV_DPX(10), 0);
+    lv_obj_set_style_border_width(row, MENU_PAGE_RING_WIDTH, 0);
+    lv_obj_set_style_border_color(row, CTM_COL_FOCUS, 0);
+    lv_obj_set_style_border_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_color(row, CTM_COL_ROW, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     /* ⭐ NO BLUE FILL ON THE ROW (2026-11-11). Focused, by the keys or by a
      * pointer's click (2026-10-11), it shows as the ring on its set badge
-     * (ctm_paint_focus_ring) and the outline below. ⓘ The row last focused no
+     * (ctm_paint_focus_ring) and the ring below. ⓘ The row last focused no
      * longer stays tinted while the focus is on Bridge All, Release All or
-     * the X. */
-    /* ⭐ AND A DEEP BLUE OUTLINE ROUND THE DEVICE WHOSE BADGE HAS THE RING
+     * the back button. */
+    /* ⭐ AND A BLUE RING ROUND THE DEVICE WHOSE BADGE HAS THE RING
      * (rhoquinn8217, 2026-11-11: "Put a highlight around the Device when it's
-     * feature set is in focus", and of two pictures, "build B"). The deep
-     * focus blue the row used to fill with, as an outline only, so the two
-     * marks read apart: deep blue round the device, light blue round its
-     * badge. ⛔ Not purple: purple is FULL in this panel, and a purple ring
-     * melted into a FULL badge. ⓘ An outline sits outside the row, so the row
-     * neither grows nor shifts, and the list's LV_DPX(8) of padding and gap
-     * leave it room. ⓘ FOCUSED is the row's own state, so a plain style. */
-    lv_obj_set_style_outline_color(row, CTM_COL_FOCUS, LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(row, LV_DPX(2), LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_pad(row, 0, LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_opa(row, LV_OPA_COVER, LV_STATE_FOCUSED);
+     * feature set is in focus", and of two pictures, "build B"), so the two
+     * marks read apart: blue round the device, light blue round its badge.
+     * ⛔ Not purple: purple is FULL in this panel, and a purple ring melted
+     * into a FULL badge.
+     * ⓘ The menu's own ring since 2026-12-15, with the card a shade lighter
+     * under it, as the menu's cards take the focus; a grey, so still no blue
+     * row. Until then an outline in a deeper blue, outside the row. The ring
+     * is the row's own edge, there all along and unseen, so the row neither
+     * grows nor shifts. ⓘ FOCUSED is the row's own state, so a plain style;
+     * and FOCUSED, where the menu's cards show theirs by the keys only, since
+     * a pointer's click on a row does nothing but focus it. */
+    lv_obj_set_style_border_opa(row, LV_OPA_COVER, LV_STATE_FOCUSED);
+    lv_obj_set_style_bg_color(row, CTM_COL_ROW_FOCUS, LV_STATE_FOCUSED);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);   /* Back bubbles to the sidebar */
@@ -1168,8 +1173,11 @@ static lv_obj_t *ctm_make_dev_row(const device_group_t *g, int idx) {
      * somehow. BASIC is then unlit: the device is not on the stream's path
      * either. */
     const bool basic_lit = g->plugged == 0;
+    /* ⓘ BASIC lit is the unlit badge's edge filled in, with lighter words (2026-12-15,
+     * with the menu's colours); until then 0x4a5866 under the grey of the words
+     * beside it. */
     lv_obj_t *b_basic = ctm_make_badge(badgerow, "BASIC", basic_lit,
-                                       lv_color_hex(0x4a5866), CTM_COL_SUB,
+                                       CTM_COL_BORDER, CTM_COL_ON_BASIC,
                                        ctm_badge_basic_cb, idx);
     lv_obj_t *b_full  = state_partial
                         ? ctm_make_badge(badgerow, "PARTIAL", true,
@@ -1293,10 +1301,13 @@ static void ctm_act_plugall_cb(lv_event_t *e) {
 static void ctm_act_unplugall_cb(lv_event_t *e) { LV_UNUSED(e); ctm_release_all(); ctm_request_refresh(); }
 
 /* ⓘ Returns the button so a caller can disable it -- see Bridge All while the
- * server is offline. */
+ * server is offline.
+ * ⭐ One of the menu's pills since 2026-12-15, as its Disconnect and Quit game are:
+ * the two share the row equally. ⓘ Until then a button in the old action bar's style,
+ * which upstream's menu no longer shows anywhere. */
 static lv_obj_t *ctm_make_action(const char *label, lv_event_cb_t cb, lv_color_t bg) {
-    lv_obj_t *btn = ctm_nice_btn(s_ctm_actions, label, bg);
-    lv_obj_set_flex_grow(btn, 1);
+    lv_obj_t *btn = menu_page_pill(s_ctm_actions, label, bg);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);   /* Back bubbles to the container */
     lv_group_add_obj(s_ctm_nav_group, btn);
     lv_obj_add_event_cb(btn, ctm_nav_key_cb, LV_EVENT_KEY, (void *) (intptr_t) -1);
     lv_obj_add_event_cb(btn, ctm_nav_cancel_cb, LV_EVENT_CANCEL, NULL);
@@ -1311,18 +1322,19 @@ static lv_obj_t *ctm_make_action(const char *label, lv_event_cb_t cb, lv_color_t
  * ⭐⭐ AND THEY STAY PUT WHILE THE LIST SCROLLS (rhoquinn8217, 2026-11-11:
  * "The headers "Device and Feature Set" don't stay on top when scrolling
  * down"). They were the list's first row, rebuilt with it, so they scrolled
- * away with it. Made once now, in the frame above the list (open_ctm_panel). */
+ * away with it. Made once now, on the page above the list (open_ctm_panel). */
 static void ctm_make_headings(lv_obj_t *parent) {
     lv_obj_t *caprow = lv_obj_create(parent);
     lv_obj_remove_style_all(caprow);
     lv_obj_set_size(caprow, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(caprow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(caprow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    /* ⓘ LV_DPX(13) across: a row's own 10 and the list's 3, so the headings
-     * line up with the rows' contents as they did inside the list. LV_DPX(3)
-     * on top, with the frame's 5, is the 8 the list used to start with. */
-    lv_obj_set_style_pad_hor(caprow, LV_DPX(13), 0);
-    lv_obj_set_style_pad_top(caprow, LV_DPX(3), 0);
+    /* ⓘ LV_DPX(12) across: a row's ring of 3 and its own 9, so the headings
+     * line up with the rows' contents (13 until 2026-12-15: a row's 10 and the
+     * 3 of a padding the list no longer has). LV_DPX(5) on top sets them off
+     * from the status line above. */
+    lv_obj_set_style_pad_hor(caprow, LV_DPX(12), 0);
+    lv_obj_set_style_pad_top(caprow, LV_DPX(5), 0);
     lv_obj_clear_flag(caprow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(caprow, LV_OBJ_FLAG_CLICKABLE);
 
@@ -1340,8 +1352,11 @@ static void ctm_make_headings(lv_obj_t *parent) {
     lv_label_set_text(capfeat, "Feature Set");
     /* ⭐ In from the right by about four characters (rhoquinn8217, 2026-09-08),
      * so it sits over the BASIC/FULL pair instead of past the end of it. The
-     * badges stop short of the row's edge; hard right looked hung off it. */
-    lv_obj_set_style_pad_right(capfeat, LV_DPX(26), 0);
+     * badges stop short of the row's edge; hard right looked hung off it.
+     * ⓘ LV_DPX(25) since 2026-12-15, one less than it was: the rows' contents
+     * end one unit nearer the headings' own edge now, and the words stay where
+     * they were over the pair. */
+    lv_obj_set_style_pad_right(capfeat, LV_DPX(25), 0);
     lv_obj_set_style_text_color(capfeat, CTM_COL_SUB, 0);
     lv_obj_set_style_text_font(capfeat, lv_theme_get_font_small(capfeat), 0);
 }
@@ -1384,7 +1399,7 @@ static void ctm_panel_refresh(void) {
     const bool focus_on_unplugall = had_focus != NULL && had_focus == s_ctm_btn_unplugall;
 
     lv_group_remove_all_objs(s_ctm_nav_group);
-    /* The close corner lives in the header, which is not rebuilt, so it goes
+    /* The back button is in the title row, which is not rebuilt, so it goes
      * back into the group first: Up from the first row reaches it. */
     if (s_ctm_close_btn) lv_group_add_obj(s_ctm_nav_group, s_ctm_close_btn);
     lv_obj_clean(s_ctm_sidebar);
@@ -1506,8 +1521,9 @@ static void ctm_panel_refresh(void) {
              * time in practice and this affects all of them, so it is the one worth
              * hesitating over. ⚠️ It stays available while the server is offline: that
              * is exactly when it is needed. */
+            /* ⓘ The red of the menu's Quit game since 2026-12-15, a pill as that is. */
             s_ctm_btn_unplugall = ctm_make_action(
-                    "Release All", ctm_act_unplugall_cb, lv_palette_darken(LV_PALETTE_RED, 2));
+                    "Release All", ctm_act_unplugall_cb, MENU_PAGE_RED);
         }
     } else {
         /* Kept as they are: back into the walking order behind the rows. */
@@ -1552,6 +1568,27 @@ static void ctm_teardown_async(void *p) {
     if (s_ctm_dead_nav)    { lv_group_del(s_ctm_dead_nav);    s_ctm_dead_nav = NULL; }
 }
 
+/* ⭐ THE MENU STEPS ASIDE WHILE THE PAGE IS UP, AND IS BACK AS IT CLOSES
+ * (2026-12-15). The page stands exactly where the menu does, in the menu's own
+ * colour, a tenth see-through: with the menu left under it, the menu's cards and
+ * words showed faintly through the page. Upstream does the same for its Settings
+ * (open_settings hides its dock, settings_closed_cb shows it), and its
+ * show_overlay shows the dock at every opening, so a menu opened afresh is never
+ * without it.
+ * ⓘ Only the dock. The overlay it stands on stays, and with it the stats and
+ * the hold on what reaches the game. Nothing is put back when the owner goes
+ * first: the dock goes with it (ctm_panel_on_owner_deleted). */
+static void ctm_menu_aside(bool aside) {
+    if (s_ctm_owner == NULL || s_ctm_owner->dock == NULL) {
+        return;
+    }
+    if (aside) {
+        lv_obj_add_flag(s_ctm_owner->dock, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(s_ctm_owner->dock, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 static void ctm_close_panel(void) {
     if (!s_ctm_panel) {
         return;
@@ -1581,6 +1618,7 @@ static void ctm_close_panel(void) {
      * group stays alive until the async teardown, so the in-flight keypad event
      * that triggered this close keeps a valid group pointer. */
     lv_obj_add_flag(s_ctm_panel, LV_OBJ_FLAG_HIDDEN);
+    ctm_menu_aside(false);   /* in the same frame, and while the owner is still known */
     if (s_ctm_owner) {
         app_input_set_group(&s_ctm_owner->global->ui.input, s_ctm_owner->group);
     }
@@ -1626,8 +1664,8 @@ static void ctm_request_refresh(void) {
 
 /* ⭐ A CLICK OUTSIDE THE STRIP CLOSES THE PANEL (rhoquinn8217, 2026-10-11:
  * "When the USB Bridge Panel is open, clicking anywhere outside of the USB
- * Bridge Panel causes it to close"), as its X does, and the overlay stays.
- * Only a click on the backdrop itself: one on the strip or a row lands on
+ * Bridge Panel causes it to close"), as its back button does, and the overlay stays.
+ * Only a click on the backdrop itself: one on the page or a row lands on
  * them, and reaches here only by bubbling. ⓘ CLICKED comes with the release,
  * as every press in the panel acts on its release. */
 static void ctm_backdrop_clicked(lv_event_t *event) {
@@ -1656,7 +1694,7 @@ static void open_ctm_panel(lv_event_t *event) {
     s_ctm_nav_group = lv_group_create();
     lv_group_set_wrap(s_ctm_nav_group, false);
 
-    /* A full-screen backdrop, clickable so a click outside the strip closes the
+    /* A full-screen backdrop, clickable so a click outside the page closes the
      * panel (ctm_backdrop_clicked) and never reaches the streaming overlay
      * underneath, and deliberately NOT a modal: a modal flips the UI into
      * key/gamepad mode, which hid the webOS cursor.
@@ -1673,7 +1711,7 @@ static void open_ctm_panel(lv_event_t *event) {
     lv_obj_set_size(panel, LV_PCT(100), LV_PCT(100));
     /* ⭐ NO DIM. The backdrop used to darken the whole screen, and that is what
      * made opening the panel feel like leaving the game. It is now an invisible
-     * layer that exists only to catch a click outside the strip and to hold it
+     * layer that exists only to catch a click outside the page and to hold it
      * above the video. */
     lv_obj_set_style_bg_opa(panel, LV_OPA_TRANSP, 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
@@ -1681,124 +1719,61 @@ static void open_ctm_panel(lv_event_t *event) {
     lv_obj_add_event_cb(panel, ctm_backdrop_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_move_foreground(panel);
 
-    lv_obj_t *card = lv_obj_create(panel);
-    lv_obj_remove_style_all(card);
-    /* ⭐ A CORNER STRIP, NOT A DIALOGUE. Narrow, top-right, and only as tall as
-     * its contents -- three devices make a short strip and one makes a shorter
-     * one, with no dead space either way.
+    /* ⭐⭐ A PAGE OF THE STREAM MENU, SINCE 2026-12-15 (rhoquinn8217, 2026-12-14:
+     * "Change the USB Bridge Overlay panel to use or look like gui's side panel.
+     * Push out gui's overlay panel to match the USB Bridge overlays panel width.
+     * Replace the (x) button at the top with a go back button symbol instead.").
+     * It stands where the menu does, as wide and as high, in the menu's colours
+     * (ui/common/menu_page.h), and the menu steps aside under it
+     * (ctm_menu_aside).
      *
-     * ⚠️ Top-right rather than centred on purpose: it is something to glance at
-     * while a game is running, not something to stand in front of it. A
+     * ⓘ WHAT IT WAS, FROM 2026-09-08 TO THAT DAY: "a corner strip, not a
+     * dialogue". Something to glance at while a game is running, since a
      * full-screen card reads as "you have left the game" however little it
-     * contains.
-     *
-     * ⛔ THE CARD ITSELF IS NOT CAPPED. Capping both it and the list clipped
-     * the buttons off the bottom: the list filled the card's limit and the
-     * actions had nowhere left to go. The list is the only thing here that can
-     * grow without bound, so it is the only thing that needs a limit -- and the
-     * card is then always exactly as tall as its header, its list and its
-     * buttons. */
-    /* ⭐ Wider (rhoquinn8217, 2026-09-08): two badges on the first line and an
-     * Auto Bridge box on the second, with "(1) DualSense Edge" still fitting
-     * beside them. Anything longer than that truncates. */
-    /* ⭐ 38%, MEASURED ON THE C1 rather than guessed (2026-09-08). At 1920 that
-     * is a 729px card, in which "(1) DualSense Edge" is given 298px and needs
-     * 280 -- an 18px margin, enough that a slightly longer name does not
-     * truncate and small enough that no blank gap shows. ⛔ The old 36 and the
-     * 302 build's 44 are both void: both were measured while the auto-bridge
-     * control still sat in the row, and that has gone to the settings pane. */
-    lv_obj_set_width(card, LV_PCT(38));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    /* ⭐ In from the corner (rhoquinn8217, 2026-09-08): the TV's overscan was
-     * clipping the right edge of the card off the picture. */
-    lv_obj_align(card, LV_ALIGN_TOP_RIGHT, LV_DPX(-48), LV_DPX(24));
-    lv_obj_set_style_bg_color(card, CTM_COL_CARD, 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, LV_DPX(12), 0);
-    lv_obj_set_style_border_width(card, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(card, CTM_COL_BORDER, 0);
-    lv_obj_set_style_pad_all(card, LV_DPX(16), 0);
-    lv_obj_set_style_pad_gap(card, LV_DPX(12), 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+     * contains: a box at the top right, 38% of the screen wide, as tall as its
+     * contents and no taller, LV_DPX(48) in from the corner because a TV's
+     * overscan clipped its right edge. Upstream's v1.4.0 then put the menu
+     * itself down the right edge, and the strip floated over that menu, wider
+     * than it. The page is still at the side, with the game beside it.
+     * ⓘ The 38% was measured on the C1 (2026-09-08): in a 729px box
+     * "(1) DualSense Edge" was given 298px and needed 280. The menu was widened
+     * to the same share (ctmbridge/NOTES.md, "The menu's width"), so a row keeps
+     * about that room.
+     * ⓘ At the screen's edge, as the menu is: an edge made to meet the screen's
+     * has nothing for a TV's overscan to cut. */
+    lv_obj_t *page = menu_page_create(panel);
 
-    lv_obj_t *header = lv_obj_create(card);
-    lv_obj_remove_style_all(header);
-    lv_obj_set_size(header, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(header, LV_DPX(2), 0);
-    /* The card's own padding already spaces the title from the top edge; the
-     * header was adding its own on top of it. */
-    lv_obj_set_style_pad_top(header, 0, 0);
-    lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *titlerow = lv_obj_create(header);
-    lv_obj_remove_style_all(titlerow);
-    lv_obj_set_size(titlerow, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(titlerow, LV_FLEX_FLOW_ROW);
-    /* ⭐ The title centres (rhoquinn8217, 2026-09-08); the close corner is taken
-     * out of the flow below and pinned right, so it cannot push it off centre. */
-    lv_obj_set_flex_align(titlerow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(titlerow, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *title = lv_label_create(titlerow);
-    lv_label_set_text(title, "USB Bridge");
-    lv_obj_set_style_text_color(title, CTM_COL_TXT, 0);
-    lv_obj_set_style_text_font(title, lv_theme_get_font_large(title), 0);
-
-    /* ⭐ A CLOSE CORNER (rhoquinn8217, 2026-09-08). ⓘ The objection that kept one
-     * out until now was that a close button only a pointer could press had no
-     * place in something driven from a sofa. This one is in the navigation
-     * group -- Up from the first row reaches it, Select closes -- and the pointer
-     * can click it too. Circle and Back still close as before. */
-    s_ctm_close_btn = lv_btn_create(titlerow);
-    lv_obj_remove_style_all(s_ctm_close_btn);
-    lv_obj_set_size(s_ctm_close_btn, LV_DPX(30), LV_DPX(30));
-    /* ⭐ A CIRCLE, like the close on the settings window (rhoquinn8217,
-     * 2026-09-08), so the two read as the same control. */
-    lv_obj_set_style_radius(s_ctm_close_btn, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_ctm_close_btn, CTM_COL_ROW, 0);
-    lv_obj_set_style_bg_opa(s_ctm_close_btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_ctm_close_btn, CTM_COL_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(s_ctm_close_btn, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(s_ctm_close_btn, CTM_COL_BORDER, 0);
-    lv_obj_set_style_border_color(s_ctm_close_btn, CTM_COL_FOCUS, LV_STATE_FOCUS_KEY);
-    lv_obj_add_flag(s_ctm_close_btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(s_ctm_close_btn, LV_OBJ_FLAG_IGNORE_LAYOUT);   /* pinned, not flowed */
-    lv_obj_align(s_ctm_close_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+    /* ⭐ BACK, WHERE THE X WAS (rhoquinn8217, 2026-12-14, and of three pictures
+     * "A": the angle, before the title).
+     * ⓘ The X came on 2026-09-08 as "a close corner". The objection that had kept
+     * one out was that a close button only a pointer could press had no place in
+     * something driven from a sofa. This one is in the navigation group -- Up
+     * from the first row reaches it, Select closes -- and the pointer can click
+     * it too. Circle and Back still close as before.
+     * ⚠️ Its mark is in the theme's ICON font, as the X was: the text fonts
+     * carry no symbols at all (LV_SYMBOL_CLOSE drew an empty box here once), and
+     * of the icons only those listed in res/iconfonts/MaterialIcons-Regular.list
+     * are compiled in. `keyboard_arrow_left` is; `menu` was not, and drew as
+     * tofu. Adding one means regenerating the font. */
+    s_ctm_close_btn = menu_page_title(page, "USB Bridge");
     lv_obj_add_event_cb(s_ctm_close_btn, ctm_close_click_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_ctm_close_btn, ctm_close_key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(s_ctm_close_btn, ctm_nav_cancel_cb, LV_EVENT_CANCEL, NULL);
-    {
-        /* ⭐⭐ THE REAL GLYPH, AND WHY IT WORKS HERE WHEN THE ROWS CANNOT.
-         *
-         * ⛔ LV_SYMBOL_CLOSE drew an empty box, which is what put a letter "X"
-         * here. The cause was never the symbol, it was the FONT: these rows
-         * take the theme's text font, which carries no symbol range at all.
-         * ➡️ MAT_SYMBOL_CLOSE paired with the theme's ICON font renders,
-         * exactly as the settings window's close does.
-         * ⚠️ Only glyphs listed in res/iconfonts/MaterialIcons-Regular.list are
-         * compiled in -- `close` is, `menu` is NOT, which is why MAT_SYMBOL_MENU
-         * drew as tofu on build 302. Adding one means regenerating the font. */
-        lv_obj_t *x = lv_label_create(s_ctm_close_btn);
-        lv_label_set_text_static(x, MAT_SYMBOL_CLOSE);
-        lv_obj_set_style_text_font(x, lv_theme_moonlight_get_iconfont_small(s_ctm_close_btn), 0);
-        lv_obj_set_style_text_color(x, CTM_COL_TXT, 0);
-        lv_obj_clear_flag(x, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_center(x);
-    }
 
     /* ⭐ TWO LABELS, because only the STATE should carry colour. One label
      * cannot be part grey and part green, and colouring the whole line makes
      * the address look like it means something. */
-    lv_obj_t *statusrow = lv_obj_create(header);
+    lv_obj_t *statusrow = lv_obj_create(page);
     lv_obj_remove_style_all(statusrow);
     lv_obj_set_size(statusrow, LV_PCT(100), LV_SIZE_CONTENT);
     /* ⓘ Wrapping: "Update DS5-USBIP on the PC" is long beside an address. */
     lv_obj_set_flex_flow(statusrow, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(statusrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    /* ⓘ From the left, under the title, where everything on the menu starts
+     * (2026-12-15). Centred under a centred title until then. */
+    lv_obj_set_flex_align(statusrow, CTM_STATUS_ALIGN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(statusrow, LV_DPX(6), 0);
     lv_obj_clear_flag(statusrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(statusrow, LV_OBJ_FLAG_CLICKABLE);
 
     s_ctm_status_lbl = lv_label_create(statusrow);
     lv_obj_set_style_text_color(s_ctm_status_lbl, CTM_COL_SUB, 0);
@@ -1809,59 +1784,47 @@ static void open_ctm_panel(lv_event_t *event) {
 
     /* ⭐ ONE COLUMN. The panel was a sidebar and a detail pane side by side; the
      * detail pane is gone, so the list is the whole body and gets the width. */
-    /* ⭐ THE BOX IS A FRAME NOW, HOLDING THE HEADINGS AND, UNDER THEM, THE LIST
-     * THAT SCROLLS (2026-11-11), so the headings stay where they are
-     * (ctm_make_headings). ⓘ The frame's LV_DPX(5) and the list's own 3 put
-     * every row where the box's 8 used to; the list needs the 3 of its own so
-     * it does not clip the focus outline round a row. */
-    lv_obj_t *listbox = lv_obj_create(card);
-    lv_obj_remove_style_all(listbox);
-    lv_obj_set_width(listbox, LV_PCT(100));
-    lv_obj_set_height(listbox, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(listbox, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(listbox, LV_DPX(5), 0);
-    lv_obj_set_style_pad_gap(listbox, LV_DPX(5), 0);
-    lv_obj_set_style_bg_color(listbox, CTM_COL_SIDEBAR, 0);
-    lv_obj_set_style_bg_opa(listbox, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(listbox, LV_DPX(8), 0);
-    lv_obj_set_style_border_width(listbox, LV_DPX(1), 0);
-    lv_obj_set_style_border_color(listbox, CTM_COL_BORDER, 0);
-    lv_obj_clear_flag(listbox, LV_OBJ_FLAG_SCROLLABLE);
-    ctm_make_headings(listbox);
+    /* ⭐ THE HEADINGS STAY WHERE THEY ARE AND THE LIST SCROLLS UNDER THEM
+     * (2026-11-11, ctm_make_headings). ⓘ In a frame of their own with the list
+     * until 2026-12-15; on the page itself now, which is frame enough. */
+    ctm_make_headings(page);
 
-    s_ctm_sidebar = lv_obj_create(listbox);
+    /* ⭐ THE LIST TAKES THE ROOM THE PAGE HAS LEFT, AND SCROLLS IN IT
+     * (2026-12-15), so the two buttons are at the page's foot however many
+     * devices there are.
+     * ⛔ GROW IS RIGHT ONLY BECAUSE THE PAGE HAS A HEIGHT OF ITS OWN. In the
+     * strip it made the panel LOOK EMPTY with devices connected: flex_grow
+     * means "take the leftover space", a box sized to its own children HAS no
+     * leftover space, and the list was given zero height, so every row was
+     * built correctly and drawn into nothing. So was the "no devices" label,
+     * which is how the mistake gave itself away. There the list was sized to
+     * its content and capped at LV_DPX(290). ➡️ Should the page ever be sized
+     * to its contents again, this goes back to that.
+     * ⓘ No padding of its own: a row's ring is the row's own edge, inside it,
+     * so there is nothing round a row for the list to clip. */
+    s_ctm_sidebar = lv_obj_create(page);
     lv_obj_remove_style_all(s_ctm_sidebar);
     lv_obj_set_width(s_ctm_sidebar, LV_PCT(100));
-/* ⛔⛔ SIZE_CONTENT, NOT GROW -- and getting this wrong made the panel LOOK
-     * EMPTY with devices connected.
-     *
-     * flex_grow means "take the leftover space", and a card sized to its own
-     * children HAS no leftover space. The list was given zero height, so every
-     * row was built correctly and drawn into nothing. So was the "no devices"
-     * label, which is how the mistake gave itself away.
-     *
-     * ⭐ Sized to its content instead, and capped: the card grows with the list
-     * until the cap bites, and past that the list scrolls inside the height it
-     * has. A short list makes a short strip either way. */
-    lv_obj_set_height(s_ctm_sidebar, LV_SIZE_CONTENT);
-    /* ⓘ LV_DPX(290): the whole box keeps its old cap of about 320, the
-     * headings and the frame's padding taking the rest. */
-    lv_obj_set_style_max_height(s_ctm_sidebar, LV_DPX(290), 0);
+    lv_obj_set_flex_grow(s_ctm_sidebar, 1);
     lv_obj_set_flex_flow(s_ctm_sidebar, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(s_ctm_sidebar, LV_DPX(3), 0);
-    lv_obj_set_style_pad_gap(s_ctm_sidebar, LV_DPX(8), 0);
+    lv_obj_set_style_pad_all(s_ctm_sidebar, 0, 0);
+    lv_obj_set_style_pad_gap(s_ctm_sidebar, LV_DPX(6), 0);
+    lv_obj_set_scroll_dir(s_ctm_sidebar, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_ctm_sidebar, LV_SCROLLBAR_MODE_AUTO);
     /* Back backstop: any focusable child bubbles CANCEL up here -> close panel. */
     lv_obj_add_event_cb(s_ctm_sidebar, ctm_nav_cancel_cb, LV_EVENT_CANCEL, NULL);
 
     /* Pinned below the list, so four devices cannot push these off the panel. */
-    s_ctm_actions = lv_obj_create(card);
-    lv_obj_remove_style_all(s_ctm_actions);
-    lv_obj_set_size(s_ctm_actions, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_ctm_actions, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_gap(s_ctm_actions, LV_DPX(8), 0);
-    lv_obj_clear_flag(s_ctm_actions, LV_OBJ_FLAG_SCROLLABLE);
+    s_ctm_actions = menu_page_pill_row(page);
     lv_obj_add_event_cb(s_ctm_actions, ctm_nav_cancel_cb, LV_EVENT_CANCEL, NULL);
+
+    /* ⭐ And what the buttons do, at the foot as on the menu's own pages
+     * (2026-12-15): Select bridges or releases the device it is on, or presses
+     * the button it is on, and Back closes the page. In the marks of the
+     * controller in hand, as the menu's are. */
+    menu_page_hints(page);
+
+    ctm_menu_aside(true);
 
     app_input_set_group(&controller->global->ui.input, s_ctm_nav_group);
     ctm_panel_refresh();

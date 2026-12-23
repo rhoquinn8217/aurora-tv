@@ -10,6 +10,9 @@
 
 #if TARGET_WEBOS
 #include <SDL.h>
+#include <stdbool.h>
+extern bool SDL_webOSGetPanelResolution(int *width, int *height);
+extern bool SDL_webOSGetRefreshRate(int *rate);
 #endif
 
 static void menu_cancel_cb(lv_event_t *e);
@@ -126,5 +129,5 @@ static void add_about_line(lv_obj_t *list, const char *title, const char *value)
 
 static const char *module_id(const SS4S_ModuleInfo *info) {
     const char *id = SS4S_ModuleInfoGetId(info);
-    return id != NULL ? id : "Not available";
+    return id != NULL ? id : locstr("Not available");
 }

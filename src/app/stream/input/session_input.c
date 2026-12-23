@@ -28,6 +28,7 @@
 #include "logging.h"
 
 #if TARGET_WEBOS
+#include "app.h"
 #include "platform/webos/keyboard_evdev.h"
 #include "input/bridge_keyboard.h"
 #include "logging.h"
@@ -88,6 +89,9 @@ void session_input_init(stream_input_t *input, session_t *session, app_input_t *
     input->touchpad_count = 0;
 #if TARGET_WEBOS
     input->keyboard_evdev = NULL;
+    input->physical_gui_seen = 0;
+    input->webos_gui_rearm = 0;
+    input->physical_gui_poll_ticks = 0;
 #endif
 #if FEATURE_INPUT_EVMOUSE
     if (!config->view_only && config->hardware_mouse) {
@@ -95,7 +99,10 @@ void session_input_init(stream_input_t *input, session_t *session, app_input_t *
     }
 #endif
 #if TARGET_WEBOS
-    if (!config->view_only) {
+    if (!config->view_only && app_input->app->os_info.version.major == 6 &&
+        app_input->app->settings.syskey_capture) {
+        input->keyboard_evdev = keyboard_evdev_open_gui_monitor();
+    } else if (!config->view_only && app_input->app->os_info.version.major != 6) {
         input->keyboard_evdev = keyboard_evdev_start(session_keyboard_evdev_cb, input);
         if (input->keyboard_evdev != NULL) {
             commons_log_info("Input", "USB keyboard EVIOCGRAB active for stream");
@@ -208,6 +215,11 @@ void stream_input_exclude_gamepad(stream_input_t *input, app_gamepad_state_t *ga
     if (input->started) {
         stream_input_send_gamepad_remove(input, gamepad);   /* BEFORE the bit */
     }
+#if TARGET_WEBOS
+    /* The host's rumble that upstream held back for its waveform haptics is not owed to a pad the bridge has. */
+    gamepad->rumble_low = gamepad->rumble_high = 0;
+    gamepad->rumble_held = false;
+#endif
     input->moonlightExcludedMask |= (uint16_t) (1u << gamepad->gs_id);
 }
 
@@ -224,4 +236,16 @@ void stream_input_restore_gamepad(stream_input_t *input, app_gamepad_state_t *ga
     if (input->started) {
         stream_input_send_gamepad_arrive(input, gamepad);
     }
+}
+
+void session_input_set_mouse_grab(stream_input_t *input, bool grab) {
+#if FEATURE_INPUT_EVMOUSE
+    const session_config_t *config = &input->session->config;
+    if (!config->view_only && config->hardware_mouse) {
+        session_evmouse_set_grab(&input->evmouse, grab ? SDL_TRUE : SDL_FALSE);
+    }
+#else
+    (void) input;
+    (void) grab;
+#endif
 }

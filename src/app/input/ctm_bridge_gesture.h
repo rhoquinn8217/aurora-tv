@@ -86,6 +86,11 @@ bool ctm_bridge_gesture_light_busy(SDL_GameController *controller);
  * bridged. Cheap enough for every host packet; see the definition. */
 bool ctm_bridge_gesture_pad_is_ours(SDL_GameController *controller);
 
+/* True from the moment the core is asked to plug this controller until the bridge
+ * no longer has it: the pad's own sound card is the core's for that time
+ * (bridge_pad_audio.h). */
+bool ctm_bridge_gesture_pad_is_taken(SDL_GameController *controller);
+
 /* The player number SDL gave the controller behind this hidraw node, or -1 if
  * nothing there is a controller. Zero-based, as SDL reports it.
  *

@@ -33,6 +33,7 @@
 #endif
 #include "ui/streaming/desktop_mode.h"
 #include "ui/common/pad_marks.h"
+#include "lvgl/theme/lv_theme_moonlight_colors.h"
 
 typedef struct {
     lv_fragment_t base;
@@ -84,21 +85,26 @@ static void usbb_gap(lv_obj_t *view)
  * use the touchpad without a dot"). The mark is ui/common/pad_marks.h's, as Desktop
  * Mode's list draws it. */
 
-/* A line of words with the mark before them, laid out as pref_desc_label's lines are. */
+/* A line of words with the mark before them, laid out as pref_desc_label's lines are: its
+ * margin, its gap below and its grey, the ones it has since upstream's v1.4.0 (rhoquinn8217,
+ * 2026-12-16, of the two gesture lines: "change them"), so they start where the line above
+ * them starts. */
 static void touch_desc_row(lv_obj_t *view, pad_mark_t mark, const char *words)
 {
+    const lv_color_t grey = ml_color_hex(ML_COLOR_TEXT_MUTED);
     lv_obj_t *row = lv_obj_create(view);
     lv_obj_remove_style_all(row);
     lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_left(row, LV_DPX(30), 0);
-    lv_obj_set_style_pad_bottom(row, LV_DPX(2), 0);
+    lv_obj_set_style_pad_left(row, LV_DPX(16), 0);
+    lv_obj_set_style_pad_bottom(row, LV_DPX(4), 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, LV_DPX(6), 0);
-    pad_mark_create(row, mark, PAD_FAMILY_PLAYSTATION, LV_DPX(18), lv_obj_get_style_text_color(view, LV_PART_MAIN));
+    pad_mark_create(row, mark, PAD_FAMILY_PLAYSTATION, LV_DPX(18), grey);
     lv_obj_t *label = lv_label_create(row);
     lv_obj_set_style_text_font(label, lv_theme_get_font_small(view), 0);
+    lv_obj_set_style_text_color(label, grey, 0);
     lv_obj_set_style_text_line_space(label, 0, 0);
     lv_label_set_text(label, words);
 }
@@ -117,6 +123,9 @@ static void touch_box_words(lv_obj_t *checkbox)
                                            lv_obj_get_style_pad_right(checkbox, LV_PART_INDICATOR) +
                                            lv_obj_get_style_pad_column(checkbox, LV_PART_MAIN));
     const lv_color_t color = lv_obj_get_style_text_color(checkbox, LV_PART_MAIN);
+    /* Upstream's rows went from LV_DPX(72) to PREF_ROW_HEIGHT in its v1.4.0, and a row of
+     * that height holds one line of words: this box is one line higher, for the second. */
+    lv_obj_set_height(checkbox, (lv_coord_t) (PREF_ROW_HEIGHT + line));
 
     lv_obj_t *words = lv_obj_create(checkbox);
     lv_obj_remove_style_all(words);
@@ -440,8 +449,8 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
      * said less than the rest of the section.
      *
      * ⛔ TWO LINES ON PURPOSE (2026-10-30). A checkbox never wraps its text, and
-     * one line this long runs past the pane's edge; the row is tall enough for
-     * the second line. ⓘ Still two with "DualSense" gone: as one line it is 59
+     * one line this long runs past the pane's edge; touch_box_words() makes the
+     * row one line higher for the second. ⓘ Still two with "DualSense" gone: as one line it is 59
      * characters, about all a row holds at 1920 wide. */
     usbb_gap(view);
     touch_box_words(pref_checkbox(view, "", &app_configuration->bridge.touchpad_pointer, false));

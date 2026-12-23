@@ -64,7 +64,9 @@ call with it.
 ## The mouse mode's flush
 
 **Where:** `src/app/app.c`, `app_process_events()`, and
-`src/app/input/app_input.c`, `app_set_mouse_grab()`.
+`src/app/input/app_input.c`, `apply_mouse_grab()`, which a stream's grab and,
+since upstream v1.3.4, a change of the window's focus both reach. (Before that
+merge the check sat in `app_set_mouse_grab()`, then the only way in.)
 
 When the mouse's mode really changes, `SDL_SetRelativeMouseMode` ends by
 dropping the mouse moves waiting in SDL's queue. Upstream changes it while
@@ -166,12 +168,15 @@ the check here sits on the controller it hands back.
 ## Upstream's wired DualSense feedback
 
 **Where:** `src/app/input/input_gamepad.c`, the four calls into
-`dualsense_usb.c`: the lightbar, the adaptive triggers, the player LEDs and the
+`dualsense_hid.c`: the lightbar, the adaptive triggers, the player LEDs and the
 microphone LED. Each is skipped while `ctm_bridge_gesture_pad_is_ours()` says
-the bridge is using the pad.
+the bridge is using the pad. A fifth line, in
+`app_input_gamepad_haptics_tick()`, passes such a pad over.
 
 Upstream v1.3.0 added its own wired DualSense feedback, `dualsense_usb.c`, which
-writes the host's lightbar, trigger and LED packets straight to hidraw. That is
+writes the host's lightbar, trigger and LED packets straight to hidraw. Since
+v1.5.0 it is `dualsense_hid.c`, and it writes to a pad on Bluetooth as well (this
+section keeps its name: the one-line notes in the code point here by it). That is
 a second writer on the same node and the same report as the bridge, and its
 state is sticky: every write re-asserts every field it has ever been given, so
 a trigger packet repaints the lightbar too.
@@ -181,8 +186,73 @@ pad is bridged. The same check sits on all four entry points, because any one
 of them re-asserts the lightbar. Outside those windows it runs exactly as
 upstream wrote it.
 
-**Merge guard:** "upstream's wired feedback stays off a pad the bridge is
-using, at all four entry points".
+v1.5.0 also holds a host's rumble back while its waveform haptics play on a pad,
+and gives it to the motors when they end (`app_input_gamepad_haptics_tick()`,
+every pass of the app's loop). A pad the bridge is using is passed over there,
+and what was held back for it is dropped as the pad is handed to the bridge
+(`stream_input_exclude_gamepad()`): that rumble was the host's for a controller
+the host no longer has.
+
+**Merge guard:** "upstream's DualSense feedback stays off a pad the bridge is
+using, at its four entry points and in its haptics loop" and the two rules after
+it.
+
+## Upstream's DualSense audio and the bridge
+
+**Where:** `src/app/stream/input/session_gamepad.c`,
+`stream_input_send_gamepad_arrive()`, one line once the pad counts as announced;
+the rest in `src/app/input/bridge_pad_audio.c`, and two calls in
+`src/app/input/ctm_bridge_gesture.c`.
+
+Since v1.5.0 upstream plays a host's waveform haptics and controller speaker on a
+DualSense itself (`platform/webos/dualsense_audio.c`; Input, "DualSense haptics
+and speaker", on by default): over a cable through the pad's own sound card, over
+Bluetooth in output reports. It attaches to a pad as the pad arrives in the app,
+names what the pad can play in the pad's arrival at the host, and plays what the
+host then sends for that controller. Its comments name Vibepollo as that host.
+
+The bridge uses the same two things on the same pad. The core opens the pad's
+sound card as it plugs the pad, for its tone and for the PC's sound, and over
+Bluetooth it writes the pad's reports. The card takes one writer. The core opens
+it as the plug starts and does not ask again while the bridge lasts; upstream's
+writer holds it for as long as the host sends that pad sound, and 1.5 s after
+(`IDLE_CLOSE_MS`). The pad is taken from the host only after the plug, so the
+host may be sending all through it. A pad bridged in that time, which the bridge
+gesture in the middle of a game is, would get no card: no tone at the bridge, and
+no speaker or haptics from the PC until the next bridge. Found by reading both
+sides as v1.6.0 was merged, before any set showed it.
+
+So upstream's audio steps off a pad the bridge takes, through upstream's own
+calls and with nothing changed in its module:
+
+- just before the core is asked to plug the pad (`gesture_poll_one()`) it is
+  detached, which closes the card (`bridge_pad_audio_let_go()`);
+- as the pad is announced to a host again, after a release or at the next
+  stream, it is attached again, before the arrival names what the pad can play
+  (the line in `stream_input_send_gamepad_arrive()`);
+- when the plug was refused the pad never left the host, and it is attached
+  again at once (`plug_answered()`).
+
+Only a pad the bridge took it from is given it back, and never while a plug
+waits for its answer or the bridge has the pad
+(`ctm_bridge_gesture_pad_is_taken()`).
+
+What it does not do. After a refused plug the pad's haptics go on at once, but
+the host still sends its speaker's sound under the id of the arrival before,
+which the new attach does not have, so upstream drops it
+(`dualsense_audio_push_speaker()`): that speaker is back at the pad's next
+arrival. And a stream started within a second or two of the last one's end may
+find the pad still counted as the bridge's, and then that stream has no audio of
+upstream's on it.
+
+The attach repeats upstream's own lines (`app_input_gamepad_state_init()`). The
+merge guard reads upstream's, so a change there shows.
+
+Taking upstream's line back compiles: a pad that was bridged once plays no
+waveform haptics or speaker of upstream's until it is connected again.
+
+**Merge guard:** "upstream's DualSense audio lets go of a pad before the core is
+asked to plug it" and the rules after it.
 
 ## Select and Start held back
 
@@ -423,3 +493,562 @@ for it: it lists that part from the kernel and takes it with its device, as it
 takes any keyboard (2026-11-11).
 
 **Merge guard:** "a keyboard or mouse part is not opened as a controller".
+
+## The TV's cursor on webOS 6
+
+**Where:** `src/app/input/app_input.c`, `apply_mouse_grab()`, at its top, where
+upstream v1.4.0 returns early on webOS 6.
+
+Upstream's rule, part of a contributor's fix for Bluetooth mice and keyboards on
+webOS 6, never changes the mouse's mode there and hides the TV's cursor for as
+long as the stream holds the mouse. Every stream on a webOS 6 set, an LG C1
+among them, would then send positions with no cursor of the TV's on the screen.
+
+This fork decided the opposite on a C1 on 2026-10-11, in the block further down
+that function: in an absolute-mouse stream the TV's cursor stays, beside the
+host's, and switching the TV's cursor off makes the mouse relative, for games
+(`input/tv_cursor.c`). Asked at the merge of v1.4.0 which of the two a C1
+should do, rhoquinn8217 (2026-12-13): "Using the TV cursor on the C1 is
+necessary to use a stream for a desktop because it gives a better feeling to
+track the instantaneous TV cursor rather that the windows slightly lagging
+mouse cursor."
+
+So the early return is left out, and a webOS 6 set goes through the same lines
+as every set below webOS 9. Upstream's other webOS 6 rules from that fix are
+kept as they came: no keyboard grab through evdev, "Use mouse hardware" off for
+the stream, and no window grab.
+
+**Merge guard:** "upstream's webOS 6 rule does not hide the TV's cursor".
+
+## A focused button's ring
+
+**Where:** `src/app/lvgl/theme/lv_theme_moonlight.c`, `apply_cb()`, the rule for
+a button: the colour of its outline while it has the focus.
+
+Upstream v1.4.0 changed that colour from the theme's primary to its focus
+colour ("One focus colour across the app"). In upstream's theme the two are
+both blue, so little changes there. This fork's primary is violet
+(`ML_COLOR_PRIMARY` in `lv_theme_moonlight_colors.h`, ours since 2026-10-27)
+and its focus colour is upstream's blue, so with upstream's line every focused
+button on the app's own screens went from a violet ring to a blue one. The
+change arrives in a merge with no conflict.
+
+Shown the two side by side at the merge of v1.4.0, rhoquinn8217 (2026-12-14):
+"violet". So that one line names the primary colour again, as it did before
+v1.4.0.
+
+Left as upstream has them, blue: the Settings rows and the server window's
+cards (blue here before v1.4.0 too), the boxes for typing and a message
+window's buttons (new looks of v1.4.0), and the cards of the menu over a
+stream (their own colours, never the theme's).
+
+**Merge guard:** "a focused button's ring is the theme's violet".
+
+## The settings file's name
+
+**Where:** `src/app/app_settings.h`, the two names of the settings file,
+`CONF_NAME_SETTINGS` and `CONF_NAME_LEGACY_SETTINGS`.
+
+Since its v1.3.2 upstream keeps the settings in `aurora.ini`, where they were in
+`moonlight.ini`, and the first start of a build with the new name moves the old
+file to it. A move, not a copy: a build that reads `moonlight.ini` then finds
+none, and starts with every setting at its default.
+
+On this fork that is every build from before the merge of v1.4.0: the one a TV
+has today, a branch cut before the merge, a build put back after one that went
+wrong. The file holds more here than upstream's does, the marks of the devices
+Auto Bridge takes among it, and this fork's tools and written procedures read
+and write `moonlight.ini` by name. It happened on the test lab's monitor during
+the merge (2026-12-14): a merged build moved the file, and the builds of the
+trunk installed after it ran on defaults.
+
+Asked at the merge which name the file should have, rhoquinn8217 chose to keep
+`moonlight.ini` (2026-12-15). So the two names change places. The file is
+`moonlight.ini`, as on every TV; `aurora.ini` is the name looked for once, and
+only where there is no `moonlight.ini`, which takes in the file of a TV that a
+build with upstream's name has run on (the lab's monitor is the only one
+known). Upstream's move is left as it is written, and its two tests of the
+move hold unchanged, since they name neither file.
+
+Upstream's comments and its `AGENTS.md` go on saying `aurora.ini`. They are
+left as they are: on this fork, read them as `moonlight.ini`.
+
+**Merge guard:** "the settings file keeps its name".
+
+## The menu's width
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_dock_width()`.
+
+Since v1.4.0 upstream's stream menu is a panel down the right edge of the
+screen, 30% of it wide. This fork's USB Bridge panel was then a box of its own
+floating over that menu, 38% wide: a width measured on a TV for what one of its
+rows has to hold, a device's name beside its two badges (2026-09-08).
+
+rhoquinn8217, 2026-12-14: "Change the USB Bridge Overlay panel to use or look
+like gui's side panel. Push out gui's overlay panel to match the USB Bridge
+overlays panel width." So the panel is a page of the menu, standing where the
+menu does and in its look (`ui/common/menu_page.h`, `ui/streaming/ctm_panel.c`),
+and the menu is as wide as the panel was: ONE number of ours in upstream's
+function, 38 where it has 30. Upstream's floor of 260 units stays. Everything
+of upstream's that asks the function follows, the menu itself and the compact
+stats bar, which stops where the menu starts.
+
+What it costs: less of the game shows beside the menu while it is open. From
+2026-12-15 until 2026-12-18 the list of what a controller does in Desktop Mode
+stood in the menu beside the stats, and on a 16:9 screen the three were a little
+wider than the screen, so that list moved left to keep off the menu's cards. No
+list is in the menu since then, and Desktop Mode's is at the top right
+(`ui/streaming/lock_numpad.c`, a file of ours).
+
+A page may be wider than the menu, where what it shows needs the room
+(rhoquinn8217, 2026-12-15: "A reason why the menu can't be a stretch longer
+when we need it to be?"). The page is this fork's own object, drawn where the
+menu is, so that takes no line in upstream's files: `menu_page_create_wide` in
+`ui/common/menu_page.c`. The Bluetooth Devices page (`ui/common/bt_panel.c`)
+asks for the room a DualSense Edge's name needs on one line beside its Forget
+("Stretch it so at least the Dual Sense Edge's name fits"), near 46% of a 16:9
+screen. The menu itself keeps its 38: the left edge moves out as that page
+opens and back as it closes.
+
+Taking upstream's number back compiles: the menu and the page are 30% wide
+again, and a device's name on the USB Bridge page is cut short with dots.
+
+**Merge guard:** "the menu is as wide as the USB Bridge panel was".
+
+## The stats while the menu is open
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, where it reads "Compact stats"
+to build the stats panel (`streaming_stats_create()`), to space and style its two
+marks (`stats_header_buttons()`, `stats_header_btn()`) and to size it
+(`streaming_stats_fit()`); `src/app/ui/streaming/streaming.controller.c`, where it
+reads it to place the panel when pinned (`streaming_set_stats_pinned()`), and a line
+each in `show_overlay()` and `hide_overlay_impl()`.
+
+Since v1.4.0 upstream's stats come in two shapes, by the setting "Compact stats"
+(in Settings, and the switch at the top of the panel): the full panel at the top
+left, or a thin bar across the top of the screen. The shape is the setting's
+whatever else is on the screen. With the menu open the bar stays a bar, stopping
+where the menu starts; pinned over the stream it is on the screen's top layer, as
+wide as the screen, and runs over the menu.
+
+rhoquinn8217, 2026-12-16: "I don't want the stats to show up over the menu when
+it's turned on. It should remain to the left." and "The stats to the left should
+never be compact in when menu opens. It should show the full stats". So with the
+menu open the panel is the full one at the top left, pinned or not, whatever the
+setting says. With the menu closed it is as upstream has it.
+
+The setting itself is never changed for this. The shape is asked of
+`bridge_overlay_stats_compact()` (`ui/streaming/bridge_overlay.c`): the setting
+while the menu is closed, false while it is open. Upstream's reads of the setting
+listed above ask that instead, and the panel is built again as the menu opens and
+as it closes wherever its shape is not that one (`bridge_overlay_stats_reshape()`:
+upstream's own switch's steps, without the switch). The switch at the top of the
+panel still turns the setting over with the menu open. What it changes shows once
+the menu closes, and the switch tells the setting by its colour ("The compact
+switch's colour"). Built in full, the panel shows the full panel's mark on the
+switch, the two arrows pointing in, as upstream's full panel does.
+
+Upstream's comment on `streaming_stats_create()` in `streaming.controller.h` goes
+on saying the setting selects the layout. It is left as it is: read it as "the
+setting, while the menu is closed".
+
+Taking upstream's lines back compiles: the bar shows with the menu open again, and
+over the menu when pinned. With only some of them back, a full panel takes the bar's
+width or place, or the bar the full panel's.
+
+**Merge guard:** "the stats are in full while the menu is open: built, and their
+marks styled, so" and the rules after it.
+
+## The compact switch's colour
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `stats_header_buttons()`, one
+line after its two marks are made.
+
+Upstream draws the two marks at the top of its stats panel, the switch between the
+full panel and the bar and the pin, at half strength, and white while one is on
+(`LV_STATE_CHECKED`). Only the pin is ever on, while the stats are pinned, so the
+switch was always grey.
+
+rhoquinn8217, 2026-12-16, of the switch: "when switch one is clicked, can you make
+symbol white instead of gray?" So the switch is on while "Compact stats" is, white
+as the pin is while pinned (`bridge_overlay_stats_buttons()` in
+`ui/streaming/bridge_overlay.c`). With the menu open the panel is always the full
+one ("The stats while the menu is open"), so there the colour is what says whether
+the stats are the bar while playing.
+
+In the bar the switch then came out on a red box. Upstream gives its two marks no
+box in the bar, and for a button that is on it sets nothing, so the theme's look for
+a button that is on shows: the red of LVGL's default theme, which is the parent of
+this app's. The pin is red there for the same reason while pinned. rhoquinn8217,
+2026-12-18: "the full button when the stats are in compact mode is a red button like
+the pin button however it shouldn't be. The pin button should be red". So the bar's
+switch has nothing behind its mark while it is on: white, with no box. The pin keeps
+its red.
+
+And the same day: "During the stream the stats compact/full and pin buttons get a
+purple halo that lingers. During the stream there should be no purple hallows."
+Upstream's switch builds the panel again and focuses the new switch, outside any
+input. This app's LVGL gives a focus set outside input the focus of the group's
+input, the keypad, and with it the theme's violet ring ("A focused button's ring"),
+which then stayed over the stream until something else took the focus. Upstream's
+comment there says the opposite, true of other LVGL builds. So the two marks take
+no keypad ring while the menu is closed: a focus on either clears it as it comes.
+In the menu the ring is as it was, the keys' way around the panel.
+
+Seen 2026-12-19 on the C1, after upstream's 1.6.0: a mouse click on the switch with
+the menu open left the same ring on it, the panel built again for the click and its
+new switch focused outside any input. So a focus that no input made takes no ring in
+the menu either (`lv_indev_get_act()` is NULL then), and upstream's own line gives it
+back when the keys had reached the switch before (its `key_focus`). A click leaves
+no ring, as on every other card; the keys keep theirs.
+
+Taking upstream's line back compiles: the switch is grey whatever the setting, red
+in the bar when it is on, and a violet ring stays on it over the stream.
+
+**Merge guard:** "the compact switch is white while Compact stats is on" and the
+rules after it.
+
+## The Shortcuts page's back button
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_scene_create()`, one
+line once the Shortcuts page's title is made.
+
+Since v1.4.0 upstream's stream menu has a page of shortcuts, opened by its Shortcuts
+card or L1: its title, a list of rows, and its button hints at the foot. Circle or
+L1 closes it. This fork's pages of the menu, USB Bridge and Bluetooth Devices, have a
+round back button before their title, which a click or the arrows reach
+(`ui/common/menu_page.h`).
+
+rhoquinn8217, 2026-12-16: "shortcuts should have a back button like the bluetooth
+panel". So the line hands upstream's title to `bridge_overlay_shortcuts_back()`
+(`ui/streaming/bridge_overlay.c`): a row takes the title's place, this fork's back
+button first, then the title as upstream made it. A click on the button does what
+Circle does on the page, upstream's own Cancel on its screen, which closes the page
+(`on_cancel_key`); Circle and L1 do the same while it has the focus. The arrows reach
+it as on this fork's pages: Up from the first row, where upstream's rows go up their
+group, and Down from it to the first row.
+
+The page's focus group is upstream's own, made after the menu and filled with the
+rows each time the page opens. The button joins it as the Shortcuts card is clicked
+(L1 clicks the card too), before upstream's own handler opens the page, so it is
+first in the group. Upstream empties the group of its rows before each filling, so it
+stays first. No line of ours is in upstream's controller for any of this.
+
+Taking upstream's line back compiles: the page has no back button again, and Circle
+and L1 still close it.
+
+Since v1.6.0 upstream's quick settings page, which the menu's Settings row opens, is
+the same kind of page in the same place. It has the same button by the same code
+(`bridge_overlay_quick_back()`, one line once that page's title is made), joined to
+that page's own group as the Settings row is clicked. No shoulder button opens that
+page, so none closes it from the button; Circle does.
+
+**Merge guard:** "the Shortcuts page has a back button before its title" and the
+rules after it; "upstream's quick settings page has a back button before its title"
+and the three after it.
+
+## Upstream's quick settings page
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `quick_rebuild()`, one
+line as each row is about to be made. (The page's back button is the section above.)
+
+Since v1.6.0 the menu's Settings row opens a short page of upstream's own inside the
+menu, built like its Shortcuts page: the statistics on or off, their style, whether
+they show at a stream's start, "Mouse mode", the on-screen keyboard's layout, the
+on-screen log, four picture rows with a reset (for a rooted TV; on any other set each
+says so), and "All settings", which opens the Settings card as the row did before.
+
+Its "Mouse mode" row turns upstream's virtual mouse on and off, as its Mouse card in
+the menu does. This fork's menu has Desktop Mode in place of that card (rhoquinn8217,
+2026-11-11: "I want to replace the full keyboard and virtual mouse buttons with a
+Desktop Mode button that shows a check when it's on like how virtual mouse did"), and
+the card does nothing while hidden (2026-12-13). The row would bring the switch back
+by another door, under Desktop Mode's own use of the virtual mouse. So the line leaves
+that row out while the Mouse card is hidden (`bridge_overlay_quick_row_hidden()`,
+`ui/streaming/bridge_overlay.c`).
+
+Upstream focuses a row by its place in the list, counted as its item's number. That
+holds with a row left out only from the first row, which is the only row upstream
+rebuilds the page from; the merge guard reads that. Its refresh reads each row's item
+off the row itself, so a row left out moves nothing.
+
+Its three statistics rows work on the same state as this fork's Stats card (off,
+compact, full), which follows them on its own timer. They are upstream's, unchanged.
+
+Taking upstream's line back compiles, and the row is there again.
+
+**Merge guard:** "no Mouse mode row on it while the menu's Mouse card is hidden" and
+the two rules after it.
+
+## The hints: a keyboard's keys, and a pointer's click
+
+**Where:** `src/app/ui/common/button_hint.c`, `button_hint_bar_add()`, one line once a
+hint has its words (the line in `button_hint_cap()` was there already); the rest in
+`src/app/ui/common/pad_hint.c`, and two calls in `src/app/input/bridge_keyboard.c`. The
+setting's Auto: `src/app/app_settings.h` and `.c` (its value and default) and
+`src/app/ui/settings/panes/basic.pane.c` (first in upstream's list).
+
+Since v1.4.0 upstream draws a hint for each button a screen answers to, an Xbox pad's
+letter in a cap with the words beside it, in a bar at the foot of the stream menu, the
+Shortcuts page, Settings and the game grid, and a cap on two of the menu's cards. This
+fork shows a PlayStation pad's symbols in those caps while one is in hand.
+
+rhoquinn8217, 2026-12-19, shown upstream's two looks and this fork's coloured shapes side
+by side: "I think we should keep gui's PS symbols but it also looks like the symbols are
+manually set and don't change. If that is the case, I want the user to be able to select
+which they want to stay permanently but I also want to add an auto option that functions
+the way we do in on our now with the symbols changing based on what devices input was
+read last.", then "controller layout should be set to auto by default". So upstream's
+"Controller layout" (the Stream pane) has a third value, **Auto**, this fork's default
+and first in its list: upstream's own PlayStation symbols with a DualSense, an Edge or a
+DS4 in hand, upstream's letters with any other pad, and a keyboard's keys (below) with a
+keyboard in use, whichever was used last. **Xbox** and **PlayStation** stay as chosen,
+whatever is in use, keyboard included. This fork's own coloured shapes in the caps, from
+2026-12-13, are gone; the shapes stay in this fork's own lists (`pad_marks.h`).
+
+rhoquinn8217, 2026-12-16: "We have a key for xbox and PS controllers. I want another key
+for when keyboard is being used." So while a keyboard is what is in use, each cap shows
+the key the interface reads as its button: Enter, Esc, Del, Backspace, Home and End for
+A, B, X, Y, LB and RB (`lvgl/input/lv_drv_sdl_key.c`), each in upstream's own LB and RB
+pill. By what the hint asks for, so "Swap ABXY", which swaps a pad's buttons and never a
+keyboard's keys, leaves Enter on the hint for Select. A key only a keyboard has makes it
+the keyboard's (not the arrows or Enter: the TV's remote sends those as well); so does
+the keyboard grab's Ctrl+Alt+Shift+S and every key it hands the menu, arrows included;
+a pad's press makes it the pad's again.
+
+The same day: "the button symbols in the key at the bottom of the menu should be
+clickable and do what it says", then "When I say clickable, I mean with a mouse or
+remote. You shouldn't be able to navigate the key symbols". So a hint, its cap and its
+words, takes a pointer's click: in no focus group, and the click takes no focus, so the
+arrows and a pad never land on it. The click presses that hint's keyboard key and lets
+it go, through the interface's keypad as any key, so the screen does exactly what the
+key does there; Settings handles Enter itself, and a press made of LVGL calls would not
+have matched it. The key is marked as the pointer's (`PAD_HINT_WINDOW_ID`): it does not
+turn the caps into a keyboard's, and the keyboard grab passes it on untouched.
+
+Taking upstream's line back compiles: a click on a hint does nothing again, and the
+keyboard's caps stay.
+
+The same day: "When the shortcuts or stats button is in focus, the L1 and R1 key on the
+button fades into the brightened button color. Might need to give the L1 and R1 an
+outline." Upstream's LB and RB pill is grey (`BUMPER_BG` in `button_hint.c`) on a
+focused card that is nearly the same grey. So the pill has a white outline, in either
+of upstream's looks, and so has every keyboard key (`pad_hint.c`). No line of
+upstream's for it.
+
+Since v1.6.0 upstream's cap is one object that draws itself, an Xbox pad's or a
+PlayStation pad's by its "Controller layout" setting (the Stream pane), and its file
+was rewritten. Three lines of ours are in it: the cap handed over once it has its size
+(`button_hint_cap()`), the hint handed over once it has its words
+(`button_hint_bar_add()`), and upstream's `playstation()` asking ours first
+(`pad_hint_playstation()`), so that on Auto upstream draws its PlayStation symbols, and
+its own words name them (`button_hint_name()` asks the same, so "Cross" stands beside a
+Cross), while a PlayStation pad is in hand. Ours no longer dresses upstream's label.
+With a keyboard in use it draws the key's pill BEFORE upstream's own drawing and ends
+the event there (`LV_EVENT_PREPROCESS`, `lv_event_stop_processing()`); otherwise it
+does nothing and upstream's draws. When Auto changes what the caps show, each cap's card
+is drawn again: every cap upstream draws is made by `button_hint_cap()`, and upstream
+sizes a cap for the wider of its two names. The LB and RB outline is drawn over
+upstream's pill once that is drawn
+(`LV_EVENT_DRAW_POST`). The pill's grey, its ring's width and its pill's corners are
+copied from upstream's file, and the merge guard reads both.
+
+Upstream's Start cap, which only its keyboard's "Enter" hint uses, stays upstream's in
+every look. A click on a hint of the on-screen keyboard's own does not press the
+interface's key, which would go to the PC while that keyboard is open: it acts through
+the keyboard (`keyboard_tabs_hint_clicked()`, `ui/streaming/keyboard_tabs.h`).
+
+rhoquinn8217, 2026-12-19, of this fork's own lists, which showed this fork's coloured
+shapes: "Switch to guy's", then "Lets ues gui's symbols during testing and we will see
+if its feels better". So Desktop Mode's list, the lock's numpad and the add-a-computer
+numpad show upstream's cap for each of the four face buttons (`pad_hint_pad_cap()`), in
+the look "Controller layout" asks for, and on Auto the pad in hand's, a keyboard used or
+not: those lists say what a pad's buttons do. The marks upstream has none for (the
+d-pad, the shoulders and triggers, the sticks, the touchpad and the pad's middle
+buttons) stay this fork's (`pad_marks.h`), drawn in the same look. While upstream draws
+one of those caps, `pad_hint_playstation()` answers for that pad. No line of upstream's
+for it.
+
+**Merge guard:** "upstream's hints are handed to ours" and the rules after it;
+"upstream's button caps are handed to ours" and the rules after it.
+
+## The wheel and the list under the pointer
+
+**Where:** `src/app/lvgl/input/lv_sdl_drv_wheel_input.c`, `sdl_input_read()`, one line
+after upstream's game grid and before its focused list (and its include); the rest in
+`src/app/ui/common/wheel_scroll.c`.
+
+rhoquinn8217, 2026-12-16: "scrolling doesn't work on the settings window when it is
+opened above the stream." Down moved that list to its end; the wheel did not move it.
+Upstream's wheel scrolls the list that holds the focused row, and otherwise moves the
+focus. This fork's line first scrolls the list under the pointer, as a browser does,
+wherever the focus is. With nothing under the pointer that scrolls, or with the game
+grid there (upstream pages it), upstream's own ways go on as before.
+
+Why upstream's way left that list still is not known yet. One line in the log per turn
+of the wheel ("Wheel +1 at x,y: ...") says what this did, so a test tells a turn that
+never reached the interface from one that found nothing to scroll.
+
+Taking upstream's line back compiles, and the wheel scrolls only the focused row's list
+again.
+
+**Merge guard:** "the wheel scrolls the list under the pointer, after upstream's game
+grid" and the two rules after it.
+
+## A Settings window's X closes as Select comes up
+
+**Where:** `src/app/ui/settings/settings.controller.c`, `on_detail_key()`, one line in
+place of upstream's close, in its branch for Select (`LV_KEY_ENTER`) on a window's X.
+
+The rows Input, Host, Experimental and USB Bridge open a window over Settings, with an X
+in its corner. Upstream closed it as Select went DOWN on the X (a pad's A, or Enter),
+which hands the keys back to Settings, where the row that opened the window still has the
+focus. LVGL clicks whatever has the focus as Select comes UP, so the same press opened the
+window again. rhoquinn8217, 2026-12-16, over a stream on the B4: "The x button in the
+corner doesn't work when you select it with the x button when I use the edge".
+
+This fork's line returns without closing, and the X's own click (LVGL's message-box
+close) closes the window as Select comes up, with nothing of the press left to land on the
+row. A pointer's click closed it that way already, and Back is unchanged: its release
+makes no click. It is the rule this fork's USB Bridge panel has followed since 2026-10-01
+(`ctm_close_key_cb` in `src/app/ui/streaming/ctm_panel.c`): nothing that hands the keys
+to another group acts on Select going down.
+
+Taking upstream's line back compiles, and Select on the X closes the window and opens it
+again.
+
+**Merge guard:** "a Settings window's X is not closed as Select goes down" and the rule
+after it.
+
+## The Stats card's three states
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `stats_card_clicked()`, one
+line in place of upstream's toggle of the pin; the rest in
+`src/app/ui/streaming/bridge_overlay.c`.
+
+Since v1.4.0 upstream's stream menu has a Stats card. A click, or R1 (a keyboard's End),
+pins the stats over the game or unpins them, and the card is filled while they are
+pinned. Their shape is the setting "Compact stats": the bar across the top, or the full
+panel.
+
+rhoquinn8217, 2026-12-16: "It shouldn't be a toggle. It should cycle through 3 states,
+off, compact stats and full stats. Lets not use the check to show it's on or off.
+Instead Append the title of the button to change based on the it's current state". So a
+click goes off, compact, full, off (`bridge_overlay_stats_cycle()`): compact turns the
+setting on and pins the stats, full turns it off, off unpins them. The check this fork
+drew on the card while pinned, earlier the same day, is gone. Until late on 2026-12-17
+the card kept upstream's fill while pinned, in this fork's violet (below).
+
+rhoquinn8217, 2026-12-17: "I want to use actual text instead of the symbols. Use, off,
+compact and full instead of the 3 symbols." So the card's title says the state after
+its own word: "Stats off", "Stats compact", "Stats full". The words go into upstream's
+label itself (its one label in the small type), so the type and the "..." of a title
+too long stay upstream's; upstream's word is read off the label as the menu is made, and
+the three are translated once per menu, as this fork's other card words are. The day
+before, a symbol was drawn after the title instead: a circle crossed out, and the two
+marks of the panel's switch.
+
+rhoquinn8217, 2026-12-17, the evening: "Put the off, compact and full in parens. Give
+"off" a gray color. Give "compact" and "full" appropriate colors green and blue." So the
+word goes in brackets, in its colour with the brackets: "Stats (off)" grey (`#9CA3AF`,
+upstream's own grey for its menu's captions), "(compact)" green (`#4ADE80`), "(full)"
+blue (`#93C5FD`), by LVGL's recolour marks on upstream's label (`lv_label_set_recolor`;
+a "#" in upstream's word is written twice, as LVGL wants). Light shades, because while
+the stats were pinned the card was filled in this fork's violet.
+
+rhoquinn8217, later that night, of the green and the blue on the violet: "blue and green
+are kind of off against the purple". Of three pictures (as it was; no fill; a fill in the
+state's colour with a white word): "go with A, no fill on the stats card". So the card
+keeps its colour in every state (the checked states get upstream's plain colours) and the
+word alone says which; the blue is a deeper one (`#60A5FA`) now that it sits on the dark
+card. Green and violet clash at any shade, and blue blurs into violet.
+
+What the card shows is read off the stats as they are, so the other ways to change them
+show too: the pin and the switch on the panel, Settings, and upstream's own toggle of
+the pin (`streaming_toggle_stats_pin()`, which pins in the shape the setting has). With
+the menu open the panel is always the full one ("The stats while the menu is open"):
+compact shows once the menu closes. The control port's `ui` names the state
+(`stats_card=`).
+
+Taking upstream's line back compiles: the card pins and unpins again, and its title
+still says off, or compact or full by the setting.
+
+**Merge guard:** "the Stats card goes off, compact, full in turn" and the rules after it.
+
+## A click on the pinned stats' buttons is Aurora's alone
+
+**Where:** `src/app/ui/streaming/streaming.controller.c`, `streaming_stats_pin_shown()`
+and `streaming_stats_compact_shown()`, two functions after `streaming_soft_keyboard_shown()`;
+the rest in `src/app/ui/streaming/lock_numpad.c` (`button_at()`) and
+`src/app/input/touchpad_pointer.c`.
+
+rhoquinn8217, 2026-11-13: "clicking buttons when they are presented over the stream (the
+stats pin button and the close button) ... stop the click from clicking what's behind the
+button". So while the stats are pinned over the game, a click on their pin is Aurora's
+and the PC is not told: a mouse's (`lock_numpad_mouse_takes()`), and a controller's that
+moves the TV cursor (the touchpad, or the right stick and R2 in Desktop Mode).
+
+Since v1.4.0 upstream's panel has a second button beside the pin, the switch between
+the bar and the full panel. rhoquinn8217, 2026-12-17: "DualSense touchpad as mouse using
+the the TV cursor does not click the stat full/compact and pin buttons like the mouse
+does." The switch was not in the list, so a touchpad's click on it went to the PC alone
+and a mouse's to both; now it is in the list too. And when a mouse has moved webOS's own
+pointer since the app started, the touchpad moves that pointer, which counted as "up"
+for only 4 seconds after its last movement: a click on the pin after a pause went to
+the PC. Now a click there stays Aurora's while the pointer rests on Aurora's button
+where the controller left it, as a mouse's click there does. webOS still hides the
+pointer 5 seconds after its last movement, as it hides a mouse's: kept showing, a
+pointer parked in a corner over the pin would never go.
+
+Taking either function back compiles: that button's clicks reach the PC behind it again.
+
+**Merge guard:** "the pinned stats' pin is one of Aurora's buttons over the stream" and
+the rules after it.
+
+## Upstream's rows painted grey
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_shortcut_item()`, the
+line that makes the row; the rest in `src/app/ui/streaming/bridge_overlay.c`
+(`bridge_overlay_row_button()`).
+
+Since v1.6.0 upstream's quick settings page shows each row's value at its right. On the
+C1 a value changed had a darker box behind it, and rhoquinn8217, shown the picture
+(2026-12-19): "Fix it". Upstream paints its rows a dark blue, `0x1C2028`, and those rows
+were still painted the theme's grey, `0x1A1A1A`, under it; a value changed is drawn
+again alone, in the dark blue, so it showed as a box.
+
+The row is a button the theme makes, and LVGL puts a new button in its default group,
+where it takes the focus if the group has none. Upstream takes it out of the group at
+once, and losing the focus starts the theme's tenth of a second of colour change
+towards the colour the row had then: the theme's grey, since upstream gives the row its
+own colour only after. When that change ends, LVGL draws nothing again, so the row
+stays grey on screen until something on it is drawn again. This fork's own pages met
+the same on 2026-12-15 (`ui/common/menu_page.c`, `button_create()`) and make their
+buttons with no default group to join. So does upstream's row maker now. Upstream's
+own line after it takes the row out of its group only when it is in one, which it no
+longer is.
+
+Taking upstream's line back compiles, and the boxes are back.
+
+**Merge guard:** "upstream's rows are made in no focus group".
+
+## A key's name too long for its key
+
+**Where:** `src/app/ui/streaming/soft_keyboard.c`, `kbd_draw()`, one line once a key's
+font is chosen. A font three quarters of the small size, `tiny`: in
+`src/app/util/font.h` and `font.c`, loaded, given its fallback and freed beside the
+others, and its getter in `src/app/lvgl/theme/lv_theme_moonlight.h` and `.c`. The rest
+in `src/app/ui/streaming/keyboard_tabs.c` (`keyboard_tabs_fit_name()`).
+
+Upstream's on-screen keyboard draws a key's name of more than two letters in the small
+font and does not measure it again. On the C1 "Pause", "Home" and "NumLk" are wider
+than their keys in that font, so LVGL wrapped their end to a second line, under the
+key's edge. rhoquinn8217, 2026-12-19, shown them and a picture of the same names
+smaller on one line: "fix it". So a name still too wide for its key is drawn in the
+tiny font, on one line. Every other name is drawn as upstream chose.
+
+Taking upstream's line back compiles, and those names wrap again; nothing else reads
+the tiny font.
+
+**Merge guard:** "a key's name too long for its key is drawn smaller" and the rules
+after it.
