@@ -337,6 +337,7 @@ void app_input_close_gamepad(app_input_t *input, SDL_JoystickID sdl_id) {
     app_input_gamepad_state_deinit(state);
     if (input->last_used_gamepad == sdl_id) {
         input->last_used_gamepad = -1;
+        input->last_used_family = CONTROLLER_FAMILY_PLAYSTATION;   /* This fork: none left, unless the loop below finds another. Why: ctmbridge/NOTES.md, "With no controller connected, the PlayStation set". */
         for (int i = 0; i < (int) input->max_num_gamepads; i++) {
             const app_gamepad_state_t *other = app_input_gamepad_state_by_index(input, i);
             if (other != NULL) {

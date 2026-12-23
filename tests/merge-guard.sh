@@ -1631,6 +1631,17 @@ in_order "the press that opened a Settings section clicks nothing in it" \
      src/app/ui/settings/settings.controller.c "static void settings_show_pane_popup" \
      "lv_sdl_key_input_release_key(c->app->ui.input.key.indev);" "lv_indev_wait_release(c->app->ui.input.key.indev);"
 
+# --- With no controller connected, the PlayStation set (2026-12-23, upstream's 1.7.0) ---
+# ⓘ Two lines of ours in upstream's files. Upstream's Automatic starts on an Xbox
+# controller's icons and keeps the last controller's when it goes. rhoquinn8217,
+# 2026-12-23: "Our default will be PS symbols". Taking upstream's lines back compiles:
+# Xbox letters at the start, and the last controller's icons with none connected.
+need "with no controller connected Automatic starts on the PlayStation set" \
+     src/app/input/app_input.c "input->last_used_family = CONTROLLER_FAMILY_PLAYSTATION;"
+in_order "... and goes back to it when the last controller goes" \
+     src/app/input/input_gamepad.c "void app_input_close_gamepad" \
+     "input->last_used_family = CONTROLLER_FAMILY_PLAYSTATION;" "set_last_used_gamepad(input, other);"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"

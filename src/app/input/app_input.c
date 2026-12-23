@@ -25,7 +25,7 @@ void app_input_init(app_input_t *input, app_t *app) {
     }
     input->activeGamepadMask = 0;
     input->last_used_gamepad = -1;
-    input->last_used_family = CONTROLLER_FAMILY_XBOX;
+    input->last_used_family = CONTROLLER_FAMILY_PLAYSTATION;   /* This fork: upstream starts on an Xbox controller's. Why: ctmbridge/NOTES.md, "With no controller connected, the PlayStation set". */
     input->scanning = false;
     for (int i = 0; i < APP_GAMEPAD_RETRY_SLOTS; i++) {
         input->retries[i].instance_id = -1;

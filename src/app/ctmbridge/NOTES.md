@@ -1095,6 +1095,36 @@ again, unless upstream guards that button by then: then this line can go.
 
 **Merge guard:** "the press that opened a Settings section clicks nothing in it".
 
+## With no controller connected, the PlayStation set
+
+**Where:** `src/app/input/app_input.c`, `app_input_init()`, the value `last_used_family`
+starts with; and `src/app/input/input_gamepad.c`, `app_input_close_gamepad()`, one line
+before upstream's look for another controller.
+
+Since its 1.7.0 upstream's "Controller layout" has Automatic, its default: the button
+icons are those of the controller connected or used last (`last_used_family`). Upstream
+starts that value as an Xbox controller's, so with no controller connected the icons are
+Xbox letters; and when the last controller goes, upstream keeps that controller's icons.
+
+rhoquinn8217, 2026-12-23, asked what Automatic shows with no controller connected: "Our
+default will be PS symbols". So the value starts as the PlayStation set, and it is the
+PlayStation set again when the controller in use goes and no other is connected. With
+another one connected, upstream's own lines right after take that one's icons, as
+before. This fork's own marks already did the same (`ui/common/pad_marks.c`,
+`pad_family_current()`: with no pad at all, the PlayStation set).
+
+A bridged controller is still connected here: SDL keeps it open, and its presses set
+the icons as an unbridged one's do (`app.c`, `app_input_track_gamepad_use()`).
+
+A layout chosen by hand (Xbox, PlayStation, Nintendo) is not touched: this is the value
+Automatic reads.
+
+Taking upstream's two lines back compiles: with no controller connected the icons are
+Xbox letters at the start, and the last controller's after it goes.
+
+**Merge guard:** "with no controller connected Automatic starts on the PlayStation set"
+and the rule after it.
+
 ## The Stats card's states
 
 **Where:** `src/app/ui/streaming/streaming.controller.c`, `stats_card_clicked()`, one
