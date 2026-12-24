@@ -52,6 +52,13 @@
  * 2026-11-10: "change the 4 seconds to 2 seconds"). Until then 4 s, as long as Select
  * is held to pin the stats (GAMEPAD_HOLD_STATS_MS). */
 #define LOCK_DISMISS_MS 2000
+/* ⭐ OPTIONS TAPPED, ALONE, SWITCHES THE TV CURSOR FOR THE CONTROLLERS (rhoquinn8217,
+ * 2026-12-23: "Add this to the Desktop Mode too. Tapping options toggles the TV cursor
+ * and holding options stops the rebinds."; input/tv_cursor.h says what is switched, and
+ * that it is not the TV's own switch). A tap is let go within this long, with nothing
+ * else pressed meanwhile: a hold given up before its 2 s switches nothing. The menu's
+ * Options goes by the same number (ui/streaming/bridge_overlay.c). */
+#define LOCK_OPTIONS_TAP_MS TV_CURSOR_PADS_TAP_MS
 
 /* The triggers, as two more buttons, while they type. */
 #define LOCK_L2 (SDL_CONTROLLER_BUTTON_MAX)
@@ -206,7 +213,9 @@ bool lock_keys_triggers_swapped(void) {
 }
 
 bool lock_keys_stick_moves_tv_cursor(void) {
-    return s_mode != LOCK_KEYS_OFF && tv_cursor_mode_on();
+    /* ⓘ On for the controllers: paused by Options' tap (pad_release), the stick moves
+     * the PC's own pointer as it does with the TV cursor off. */
+    return s_mode != LOCK_KEYS_OFF && tv_cursor_pads_on();
 }
 
 unsigned lock_keys_typed(void) {
@@ -540,7 +549,8 @@ static lock_act_t action_for(uint8_t what, bool numpad_open, short *key) {
             return what == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ? LOCK_ACT_WINDOW_BACK : LOCK_ACT_WINDOW_NEXT;
         default:
             /* Any other button still lets go of Window Select's Alt ("any other button"),
-             * Options as well: its tap does nothing else, and its hold asks
+             * Options as well: its tap switches the TV cursor for the controllers as it
+             * is let go (pad_release, since 2026-12-23), and its hold asks
              * (lock_keys_tick). */
             return LOCK_ACT_LET_GO;
     }
@@ -681,7 +691,26 @@ static void pad_release(stream_input_t *input, lock_pad_t *pad, uint8_t what) {
     }
     pad->down &= ~LOCK_BIT(what);
     if (what == SDL_CONTROLLER_BUTTON_START) {
+        /* ⭐ A TAP: down alone the whole time (anything pressed with it ended that, the
+         * chord to the overlay included) and let go in time. Not with the numpad open or
+         * a close's question up, where the list with its row is not what shows. ⓘ Nothing
+         * on the screen says it (2026-11-12, of the cursor's messages): the cursor going,
+         * or showing again where it was, is the sign. */
+        const uint32_t since = pad->options_since;
         pad->options_since = 0;
+        if (since != 0 && (Sint32) (SDL_GetTicks() - since) < LOCK_OPTIONS_TAP_MS && !s_numpad_open && !s_asking) {
+            const bool switched = tv_cursor_pads_toggle("Options tapped");
+            /* The stick's push is read again for the mouse it now is, at its next move. */
+            vmouse_set_vector(&input->vmouse, 0, 0);
+#if defined(TARGET_WEBOS)
+            ctm_bridge_gesture_note("lock keys: Options tapped: the TV cursor %s",
+                                    !switched ? "is off itself, nothing switched"
+                                    : tv_cursor_pads_on() ? "on again for the controllers"
+                                                          : "paused for the controllers");
+#else
+            (void) switched;
+#endif
+        }
     }
     for (int i = 0; i < pad->queued; ++i) {
         if (pad->queue[i].what == what && !pad->queue[i].decided) {
@@ -725,7 +754,7 @@ bool lock_keys_button(stream_input_t *input, app_gamepad_state_t *gamepad, const
             window_select_let_go(input, "PS");
         }
         if (pad_on_stream(input, gamepad)) {
-            LiSendMultiControllerEvent(gamepad->gs_id, input->input->activeGamepadMask, down ? SPECIAL_FLAG : 0, 0,
+            LiSendMultiControllerEvent(gamepad->gs_id, stream_input_gamepad_mask(input), down ? SPECIAL_FLAG : 0, 0,
                                        0, 0, 0, 0, 0);
         }
         return true;
@@ -831,7 +860,7 @@ static void lock_begin(stream_input_t *input, lock_keys_mode_t mode) {
             continue;
         }
         gamepad->buttons = 0;
-        LiSendMultiControllerEvent(gamepad->gs_id, input->input->activeGamepadMask, 0, 0, 0, 0, 0, 0, 0);
+        LiSendMultiControllerEvent(gamepad->gs_id, stream_input_gamepad_mask(input), 0, 0, 0, 0, 0, 0, 0);
     }
 #if defined(TARGET_WEBOS)
     ctm_bridge_gesture_note(mode == LOCK_KEYS_LOCK
@@ -889,7 +918,7 @@ static void lock_end(stream_input_t *input) {
          * unlocked must not press anything in a game. */
         gamepad->buttons = 0;
         bridge_switch_hold_keep_quiet(input, gamepad);
-        bridge_switch_hold_send(gamepad, input->input->activeGamepadMask, false);
+        bridge_switch_hold_send(gamepad, stream_input_gamepad_mask(input), false);
     }
 }
 

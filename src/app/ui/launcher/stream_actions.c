@@ -50,6 +50,9 @@ typedef enum action_kind_t {
      * offers neither: done as Aurora's own resume and quit (see THE MENU). */
     ACTION_OWN_RESUME,
     ACTION_OWN_QUIT,
+    /* Not a control either: the host's Virtual Display app, which is offered from
+     * the menu and not from the grid (see THE VIRTUAL DISPLAY). */
+    ACTION_VIRTUAL_DISPLAY,
 } action_kind_t;
 
 static action_kind_t kind_of_id(int id) {
@@ -112,6 +115,10 @@ static char s_shown_name[TITLE_MAX];
 /* This TV's Remote Monitor or Remote Input tile, put in the grid while it is
  * one (see THE ORDER), or 0. */
 static int s_role_tile;
+/* The host's Virtual Display app, for the menu (see THE VIRTUAL DISPLAY): its id, 0 on a host
+ * that lists none, and its name as the host writes it. */
+static int s_virtual_id;
+static char s_virtual_title[TITLE_MAX];
 
 static void button_clicked(lv_event_t *event);
 
@@ -580,6 +587,35 @@ static void remember_names(const uuidstr_t *host, const apploader_list_t *apps) 
 
 static int s_order_running;
 
+/* ------------------------------------------------------ THE VIRTUAL DISPLAY -- */
+
+/* rhoquinn8217, 2026-12-23: "move the virtual desktop tile into the streaming
+ * menu". That tile is the app Vibepollo adds by itself after the ones a person
+ * set up, named "Virtual Display" (its src/builtin_virtual_display.h; the
+ * picture it sends for it reads VIRTUAL DESKTOP): the PC's desktop on a screen
+ * the host makes for the stream. It leaves the grid and is an entry of the
+ * menu, as the host's controls are: with its own tile's picture and the host's
+ * name for it, and doing what its tile did, the question first when another
+ * app runs.
+ * ⓘ Known by its name, as THE ORDER knows the Desktop: the host makes its id
+ * up from its name and its picture, so no fixed number names it.
+ * ⚠️ First built for the wrong tile, the host's plain "Desktop", from the
+ * words alone. The tile on the screen settled it: the Desktop stays a tile.
+ * ⓘ Its tile is in the grid in two cases only. While it is what runs, at the
+ * front with its Play and Stop, as this TV's Remote Input and Remote Monitor
+ * tiles are and by their rule ("shows up ... at the front. It gets
+ * removed/hidden when they are stopped"). And on a host that lists no other
+ * app, where the grid would be left with nothing in it.
+ * ⓘ One the person hid stays as they left it, and is not offered. */
+static bool is_virtual_display(const apploader_item_t *item) {
+    return item->base.name != NULL && (strcasecmp(item->base.name, "Virtual Display") == 0 ||
+                                       strcasecmp(item->base.name, "Virtual Desktop") == 0);
+}
+
+static bool is_desktop(const apploader_item_t *item) {
+    return item->base.name != NULL && strcasecmp(item->base.name, "Desktop") == 0;
+}
+
 static int order_rank(const apploader_item_t *item) {
     if (item->hidden) {
         return 5;
@@ -590,7 +626,7 @@ static int order_rank(const apploader_item_t *item) {
     if (s_order_running != 0 && item->base.id == s_order_running) {
         return 1;
     }
-    if (item->base.name != NULL && strcasecmp(item->base.name, "Desktop") == 0) {
+    if (is_desktop(item)) {
         return 2;
     }
     return item->fav ? 3 : 4;
@@ -618,6 +654,8 @@ void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps) {
     s_running[0] = '\0';
     s_running_id = 0;
     s_role_tile = 0;
+    s_virtual_id = 0;
+    s_virtual_title[0] = '\0';
     if (apps->count == 0) {
         update_button();
         return;
@@ -636,6 +674,28 @@ void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps) {
             s_running_id = twin;
         }
     }
+    /* The Virtual Display goes to the menu, unless it is what runs or the host
+     * lists nothing else (see THE VIRTUAL DISPLAY). */
+    const int reported = pcmanager_server_current_app(pcmanager, host);
+    const int running = reported != 0 ? reported : s_running_id;
+    size_t ordinary = 0;
+    int virtual_at = -1;
+    for (size_t i = 0; i < apps->count; i++) {
+        if (kinds[i] != ACTION_NONE) {
+            continue;
+        }
+        ordinary++;
+        if (virtual_at < 0 && !apps->items[i].hidden && is_virtual_display(&apps->items[i])) {
+            virtual_at = (int) i;
+        }
+    }
+    if (virtual_at >= 0) {
+        s_virtual_id = apps->items[virtual_at].base.id;
+        snprintf(s_virtual_title, sizeof(s_virtual_title), "%s", apps->items[virtual_at].base.name);
+        if (s_virtual_id != running && ordinary > 1) {
+            kinds[virtual_at] = ACTION_VIRTUAL_DISPLAY;
+        }
+    }
     size_t keep = 0;
     for (size_t i = 0; i < apps->count; i++) {
         apploader_item_t *item = &apps->items[i];
@@ -645,6 +705,8 @@ void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps) {
         }
         if (kinds[i] == ACTION_RUNNING_COPY) {
             snprintf(s_running, sizeof(s_running), "%s", visible_name(item->base.name));
+        } else if (kinds[i] == ACTION_VIRTUAL_DISPLAY) {
+            /* Its id and its name are kept above. */
         } else if (s_count < MAX_ACTIONS) {
             stream_action_t *action = &s_actions[s_count++];
             action->kind = kinds[i];
@@ -659,7 +721,6 @@ void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps) {
     qsort(s_actions, s_count, sizeof(stream_action_t), action_compare);
     /* On the TV that started the app there is no copy: the host names the
      * running app, and the list its name. */
-    const int reported = pcmanager_server_current_app(pcmanager, host);
     if (reported != 0 && s_running[0] == '\0') {
         const char *name = app_name(apps, reported);
         if (name != NULL) {
@@ -668,7 +729,7 @@ void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps) {
     }
     add_role_tile(apps, room);
     star_launchers(host, apps);
-    s_order_running = reported != 0 ? reported : s_running_id;
+    s_order_running = running;
     qsort(apps->items, apps->count, sizeof(apploader_item_t), order_compare);
     remember_names(host, apps);
     update_button();
@@ -684,11 +745,14 @@ const char *stream_actions_app_name(const uuidstr_t *host, int app_id) {
         }
     }
     /* The host's controls, which left the list: their titles are kept with
-     * them. */
+     * them. And the Virtual Display, which left it for the menu. */
     for (int i = 0; i < s_count; i++) {
         if (s_actions[i].id == app_id) {
             return s_actions[i].title;
         }
+    }
+    if (s_virtual_id != 0 && app_id == s_virtual_id && uuidstr_t_equals_t(host, &s_host)) {
+        return s_virtual_title;
     }
     return NULL;
 }
@@ -863,7 +927,7 @@ static lv_obj_t *add_picture(lv_obj_t *parent, int picture_id, lv_coord_t width,
     lv_obj_set_style_clip_corner(picture, true, 0);
     lv_img_set_antialias(picture, true);
     lv_img_set_src(picture, default_picture(width, height));
-    if (s_app != NULL) {
+    if (s_app != NULL && picture_id != 0) {
         if (s_menu_covers == NULL) {
             s_menu_covers = coverloader_new(s_app);
         }
@@ -878,7 +942,12 @@ static lv_obj_t *add_picture(lv_obj_t *parent, int picture_id, lv_coord_t width,
  * aurora-tv's own resume and quit". Every entry the host can offer, in this
  * order, with its own tile's picture (the plain set's ids, whose covers the
  * host sends whatever it offers now). ⓘ Not Disconnect Input: the host never
- * offers it (remote_session.cpp's project). */
+ * offers it (remote_session.cpp's project).
+ * ⭐ And the host's Virtual Display (see THE VIRTUAL DISPLAY), third: Resume and
+ * Terminate stay first as their picture of 2026-10-17 has them, so the box opens
+ * on Resume when something runs and on the Virtual Display when nothing does,
+ * the two above it being greyed then. Its picture is its own tile's, by the id
+ * the list gave. */
 typedef struct menu_entry_t {
     action_kind_t kind;
     const char *title;
@@ -888,14 +957,33 @@ typedef struct menu_entry_t {
 static const menu_entry_t k_entries[] = {
         {ACTION_RESUME, translatable("Resume"), 2147483501},
         {ACTION_TERMINATE, translatable("Terminate"), 2147483504},
+        {ACTION_VIRTUAL_DISPLAY, translatable("Virtual Display"), 0},
         {ACTION_INPUT, translatable("Remote Input"), 2147483506},
         {ACTION_MONITOR, translatable("Remote Monitor"), 2147483505},
         {ACTION_DISCONNECT_MONITOR, translatable("Disconnect Monitor"), 2147483502},
 };
 
+static const menu_entry_t *entry_of(action_kind_t kind);
+
 /* What an entry does now: the host's own control when it offers one, Aurora's
- * own resume or quit on the TV that started the app, or nothing (greyed). */
+ * own resume or quit on the TV that started the app, or nothing (greyed). The
+ * Virtual Display's: the app itself, or back into it, as Resume, while it is
+ * what runs; nothing on a host that lists none. */
 static bool entry_action(const menu_entry_t *entry, stream_action_t *out) {
+    if (entry->kind == ACTION_VIRTUAL_DISPLAY) {
+        if (s_virtual_id == 0) {
+            return false;
+        }
+        const int shown = pcmanager_server_current_app(pcmanager, &s_host);
+        const menu_entry_t *resume = entry_of(ACTION_RESUME);
+        if ((shown != 0 ? shown : s_running_id) == s_virtual_id && resume != NULL && entry_action(resume, out)) {
+            return true;
+        }
+        out->kind = ACTION_VIRTUAL_DISPLAY;
+        out->id = s_virtual_id;
+        snprintf(out->title, sizeof(out->title), "%s", s_virtual_title);
+        return true;
+    }
     for (int i = 0; i < s_count; i++) {
         if (s_actions[i].kind == entry->kind) {
             *out = s_actions[i];
@@ -942,14 +1030,20 @@ static bool add_entry(lv_obj_t *content, const menu_entry_t *entry) {
     stream_action_t action;
     const bool usable = entry_action(entry, &action);
     /* The host's own title when it offers the control; the entry's when
-     * Aurora does it or nothing can. */
+     * Aurora does it or nothing can. The Virtual Display's is the host's name
+     * for it, whatever the entry does now. */
     const char *title = usable && action.kind != ACTION_OWN_RESUME && action.kind != ACTION_OWN_QUIT
                         ? action.title : locstr(entry->title);
+    int picture_id = entry->picture_id;
+    if (entry->kind == ACTION_VIRTUAL_DISPLAY) {
+        title = s_virtual_id != 0 ? s_virtual_title : locstr(entry->title);
+        picture_id = s_virtual_id;
+    }
     lv_obj_t *item = lv_list_add_btn(content, NULL, title);
     lv_obj_add_flag(item, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_style_pad_ver(item, LV_DPX(6), 0);
     lv_obj_set_style_pad_column(item, LV_DPX(10), 0);
-    lv_obj_t *picture = add_picture(item, entry->picture_id, LV_DPX(30) * 3 / 4, LV_DPX(30));
+    lv_obj_t *picture = add_picture(item, picture_id, LV_DPX(30) * 3 / 4, LV_DPX(30));
     lv_obj_move_to_index(picture, 0);
     if (usable) {
         lv_obj_set_user_data(item, action_copy(&action));
@@ -1080,6 +1174,20 @@ static void confirm_terminate(const stream_action_t *action);
 
 static void ask_host(const stream_action_t *action);
 
+static void ask_switch(int app_id, const char *want, const char *now);
+
+/* The Virtual Display, from the menu: what a press on its tile did. Another app
+ * runs: the question first, as for any tile (see SWITCHING). */
+static void virtual_display_chosen(const stream_action_t *action) {
+    const int reported = pcmanager_server_current_app(pcmanager, &s_host);
+    const int running = reported != 0 ? reported : s_running_id;
+    if (running != 0 && running != action->id) {
+        ask_switch(action->id, action->title, s_running[0] != '\0' ? s_running : NULL);
+        return;
+    }
+    launch(action);
+}
+
 static void menu_clicked(lv_event_t *event) {
     lv_obj_t *target = lv_event_get_target(event);
     lv_obj_t *content = lv_event_get_current_target(event);
@@ -1102,6 +1210,9 @@ static void menu_clicked(lv_event_t *event) {
             /* Nothing to stream: the host's answer is the whole of it, shown as
              * a message rather than as a stream that failed to start. */
             ask_host(action);
+            break;
+        case ACTION_VIRTUAL_DISPLAY:
+            virtual_display_chosen(action);
             break;
         default:
             launch(action);
@@ -1566,6 +1677,14 @@ bool stream_actions_tile_pressed(const uuidstr_t *host, const apploader_list_t *
         return false;
     }
     s_host = *host;
+    ask_switch(app_id, want, now);
+    return true;
+}
+
+/* The question itself, of the host the menu is for: for a tile, and for the
+ * menu's Virtual Display. `now` may be NULL: "An app". */
+static void ask_switch(int app_id, const char *want, const char *now) {
+    const uuidstr_t *host = &s_host;
     stream_action_t action = {.kind = ACTION_SWITCH, .id = app_id};
     snprintf(action.title, sizeof(action.title), "%s", want);
     static const char *btn_txts[] = {translatable("Cancel"), translatable("Start it"), ""};
@@ -1580,7 +1699,6 @@ bool stream_actions_tile_pressed(const uuidstr_t *host, const apploader_list_t *
     lv_obj_add_event_cb(msgbox, free_user_data, LV_EVENT_DELETE, NULL);
     lv_obj_add_event_cb(msgbox, switch_clicked, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_center(msgbox);
-    return true;
 }
 
 static void switch_quit_done(int result, const char *error, const uuidstr_t *uuid, void *userdata);

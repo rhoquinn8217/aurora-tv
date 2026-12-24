@@ -14,7 +14,8 @@
  * the input, and comes back as they close, as it was. ⭐ Clear of upstream's stats panel
  * while that is shown (2026-12-13): since upstream v1.4.0 the panel is at the top left too,
  * and the list goes beside it, or under it when it is the bar across the top. ⭐ Desktop
- * Mode's list at the top right since 2026-12-18, under the bar where the bar reaches it.
+ * Mode's list is at the top left too, and at the top right only while the full stats
+ * panel is up on the left (2026-12-23; lock_numpad.c, list_place).
  *
  * ⭐ AND ONE LINE UNDER THE LIST, UP THE SAME WAY, while something ticked waits for the
  * unlock (rhoquinn8217, 2026-11-01: "Since we now have a word that can be read from
@@ -63,7 +64,8 @@ bool lock_numpad_hide_up(void);
 bool lock_numpad_question_up(void);
 
 /* Is this point of the screen on what asks to be clicked: the list's pin, the Mouse category's two
- * choices (the Touchpad's and the Stick's), or the question (all
+ * choices (the Touchpad's and the Stick's), the pinned stats' two buttons, the close
+ * button of upstream's log panel, or the question (all
  * of it, so a click on its words reaches nothing behind)? For the touchpad's click in a
  * stream, which only Aurora's own pointer can bring there (input/touchpad_pointer.h),
  * and a mouse's (lock_numpad_mouse_takes). */

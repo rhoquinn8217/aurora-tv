@@ -58,7 +58,7 @@ void bridge_pad_audio_take_back(app_gamepad_state_t *gamepad) {
         !app_configuration->dualsense_audio) {
         return;
     }
-    /* ⓘ As upstream attaches it when the pad arrives (app_input_gamepad_state_init): a change
+    /* ⓘ As upstream attaches it when the pad arrives (gamepad_attach_extras): a change
      * there is a change here, and tests/merge-guard.sh holds upstream's lines to say so. */
     const Uint32 began = SDL_GetTicks();
     const bool bt = dualsense_hid_is_bluetooth(gamepad->ds_hid);

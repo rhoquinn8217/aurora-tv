@@ -26,3 +26,7 @@ void keyboard_evdev_stop(keyboard_evdev_t *kbd);
 
 /** True if a HID keyboard event was seen recently (use to drop SDL echoes). */
 bool keyboard_evdev_busy(const keyboard_evdev_t *kbd);
+
+/** This fork: is this open /dev/input/event* node a keyboard the grab would take?
+ *  For the keyboards watched while no stream runs (input/bridge_keyboard.h). */
+bool keyboard_evdev_is_keyboard(int fd);

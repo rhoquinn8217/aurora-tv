@@ -198,6 +198,19 @@ static jvalue_ref parse_reply(const char *reply, jdomparser_ref *parser) {
     return jdomparser_get_result(*parser);
 }
 
+/* ⓘ The result is let go of as well as its parser: pbnjson's jdomparser_get_result()
+ * hands out a reference of its own. Upstream found Aurora leaking the Bluetooth device
+ * list every few seconds without the release (its 1.7.0), and this file did the same
+ * with every list and every discovery and status message. */
+static void reply_free(jvalue_ref *root, jdomparser_ref *parser) {
+    if (*root != NULL) {
+        j_release(root);
+    }
+    if (*parser != NULL) {
+        jdomparser_release(parser);
+    }
+}
+
 /* A string member into `out`, or false when there is none. */
 static bool string_member(jvalue_ref object, const char *name, char *out, size_t size) {
     if (!jis_object(object)) {
@@ -348,9 +361,7 @@ static bool call_ok(const char *method, const char *payload, char *why, size_t w
             snprintf(why, why_size, "%s", reply == NULL ? "no answer" : "refused");
         }
     }
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     free(reply);
     return ok;
 }
@@ -478,9 +489,7 @@ static void do_refresh(void) {
             search_stop("");
         }
     }
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     free(reply);
     notify();
 }
@@ -582,9 +591,7 @@ static bool discovery_cb(LSHandle *sh, LSMessage *reply, void *ctx) {
         string_member(root, "deviceName", name, sizeof name);
     }
     string_member(root, "type", type, sizeof type);
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     /* ⛔ A ROUND THAT ENDS IS NOT STARTED AGAIN FROM HERE: the restart does it
      * within BT_RESTART_MS, and a cancel ends a round with this same
      * "endDiscovery" (the C1, 2026-10-29), so answering it would restart the
@@ -623,9 +630,7 @@ static bool status_cb(LSHandle *sh, LSMessage *reply, void *ctx) {
     char status[32] = "", device[24] = "";
     string_member(root, "status", status, sizeof status);
     string_member(root, "deviceAddr", device, sizeof device);
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     SDL_LockMutex(s_lock);
     const bool pairing = s_pairing_addr[0] != '\0';
     char name[96], addr[24];
@@ -965,9 +970,7 @@ bool bt_pairing_open_tv_page(void) {
     jdomparser_ref parser = NULL;
     jvalue_ref root = parse_reply(reply, &parser);
     const bool opened = bool_member(root, "returnValue") == 1;
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     free(reply);
     bt_log("the TV's Bluetooth page: %s", opened ? "opened" : "NOT opened");
     return opened;

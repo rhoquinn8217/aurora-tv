@@ -170,6 +170,7 @@ static void cmd_help(control_job_t *job)
                "cursor [<right> <down> [<thin>]]  Aurora's TV pointer: what stands, or a shift and a\n"
                "                        thinner outline to try live, in the TV's own pixels; not saved\n"
                "cursor on|off           the TV cursor on or off, and saved, as Ctrl+Alt+Shift+M does\n"
+               "cursor pads on|off|toggle  the TV cursor paused for the controllers, this stream only, as Options does\n"
                "cursor align            open the bar that aligns the TV cursor, as Ctrl+Alt+Shift+A does\n"
                "cursor sharp|regular    the drop or webOS's own pointer, and saved, as Ctrl+Alt+Shift+C does\n"
                "cursor warp|nudge <x> <y>, cursor where  a test: webOS's pointer to a point, or moved as a mouse; where SDL has it\n"
@@ -335,7 +336,8 @@ static void cmd_prompt(control_job_t *job, const char *args)
  * (2026-10-17), where until then only a person looking at the TV could. */
 static void cmd_ui(control_job_t *job)
 {
-    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s\n",
+    reply(job, "OK overlay=%s kbd=%s stats=%s panel=%s prompt=%s align=%s cursor=%s stream=%s stats_card=%s "
+               "stats_style=%s menu_over=%d\n",
           streaming_overlay_shown() ? "open" : "closed",
           streaming_soft_keyboard_shown() ? "open" : "closed",
           streaming_stats_shown() ? "shown" : "hidden",
@@ -344,7 +346,7 @@ static void cmd_ui(control_job_t *job)
           cursor_align_shown() ? "open" : "closed",
           tv_cursor_drawn() ? "drawn" : "hidden",
           s_app->session != NULL ? "active" : "idle",
-          bridge_overlay_stats_card());
+          bridge_overlay_stats_card(), bridge_overlay_stats_panel(), bridge_overlay_menu_over());
 }
 
 /* What the screen shows over a locked Windows (ui/streaming/lock_numpad.h), and a
@@ -611,6 +613,25 @@ static void cmd_cursor(control_job_t *job, const char *args)
     if (strcasecmp(args, "align") == 0) {
         cursor_align_request();
         reply(job, "OK the align bar is asked for: it opens on the interface's next pass, or says why not\n");
+        return;
+    }
+    /* The TV cursor paused for the controllers, or on again, for this stream: what
+     * Options does in the stream's menu and in Desktop Mode (input/tv_cursor.h).
+     * ⓘ Not `cursor on|off` below, the TV's own switch, which is saved. */
+    if (strncasecmp(args, "pads ", 5) == 0) {
+        const char *what = args + 5;
+        const bool toggle = strcasecmp(what, "toggle") == 0;
+        if (!toggle && strcasecmp(what, "on") != 0 && strcasecmp(what, "off") != 0) {
+            reply(job, "ERR usage: cursor pads on|off|toggle\n");
+            return;
+        }
+        const bool done = toggle ? tv_cursor_pads_toggle("the control port")
+                                 : tv_cursor_pads_set(strcasecmp(what, "on") == 0, "the control port");
+        if (!done) {
+            reply(job, "ERR the TV cursor itself is off: there is nothing to pause for the controllers\n");
+            return;
+        }
+        reply(job, "OK the TV cursor is %s for the controllers\n", tv_cursor_pads_on() ? "on" : "paused");
         return;
     }
     if (strcasecmp(args, "sharp") == 0 || strcasecmp(args, "regular") == 0) {

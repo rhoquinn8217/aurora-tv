@@ -1626,6 +1626,7 @@ static void settings_show_pane_popup(settings_controller_t *c, const lv_fragment
     }
     c->suppress_item_activate = true;
     lv_sdl_key_input_release_key(c->app->ui.input.key.indev);
+    lv_indev_wait_release(c->app->ui.input.key.indev);   /* This fork: the press that opened the section clicks nothing in it. Why: ctmbridge/NOTES.md, "The press that opens a Settings section". */
     lv_async_call(settings_popup_focus_cb, c);
 
     lv_obj_add_event_cb(mbox, embed_pane_mbox_delete_cb, LV_EVENT_DELETE, c);

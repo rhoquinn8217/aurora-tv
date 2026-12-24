@@ -94,6 +94,21 @@
  * ends such a session itself, and the nodes the overlay reads are closed as
  * soon as a read says the device has gone.
  *
+ * ⭐ A KEYBOARD IN USE WITH NO STREAM (rhoquinn8217, 2026-12-23: "The key in
+ * the main aurora-tv dash needs to switch to keyboard keys when using the
+ * keyboard"). With no stream nothing here reads a keyboard: its keys reach the
+ * app through webOS, and there a keyboard's arrows and Enter are the remote's
+ * arrows and OK. The hints could tell a keyboard only by a key no remote has
+ * (ui/common/pad_hint.c, keyboard_only), so a launcher worked with the arrows
+ * and Enter kept a controller's buttons in its key. So while no stream runs,
+ * the keyboards the grab would take are opened by the app's loop and read
+ * WITHOUT being taken: a key going down on one says a keyboard is what is in
+ * use, and nothing else is done with what is read. webOS's own devices are
+ * left out, as the grab leaves them, so the remote never counts. ⛔ Closed
+ * the moment a stream starts, a device goes, or another app is in front.
+ * ⛔ A node that cannot be a keyboard is never opened: closing one stalls
+ * the app's loop some 40 ms on these sets (idle_may_be_keyboard).
+ *
  * ⓘ What the grab holds and reads, each shortcut, each look-again and who gave
  * the overlay its keys are written to logs/tv-keyboard.log, where they can be
  * read on every set. */

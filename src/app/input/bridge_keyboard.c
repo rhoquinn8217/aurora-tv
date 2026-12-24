@@ -24,6 +24,7 @@
 #include "ctm_bridge_gesture.h"
 #include "tv_cursor.h"
 #include "webos_popup.h"
+#include "platform/webos/keyboard_evdev.h"
 #include "ui/common/pad_hint.h"
 #include "ui/streaming/cursor_align.h"
 #include "stream/session.h"
@@ -294,9 +295,13 @@ bool bridge_keyboard_node_is_bridged(const char *event_path) {
  * ⓘ Known by what every keyboard a person connects has and these lack: a
  * physical path. A USB keyboard's is its port, a Bluetooth one's its adapter's
  * address, and the lab's virtual keyboard sets one too. */
-bool bridge_keyboard_node_is_webos_own(int fd, const char *event_path) {
+static bool node_has_physical_path(int fd) {
     char phys[64] = "";
-    if (ioctl(fd, EVDEV_GET_PHYS(sizeof phys - 1), phys) >= 0 && phys[0] != '\0') {
+    return ioctl(fd, EVDEV_GET_PHYS(sizeof phys - 1), phys) >= 0 && phys[0] != '\0';
+}
+
+bool bridge_keyboard_node_is_webos_own(int fd, const char *event_path) {
+    if (node_has_physical_path(fd)) {
         return false;
     }
     char name[64] = "";
@@ -966,6 +971,209 @@ static void watch_input_devices(void) {
     s_nodes_known = true;
 }
 
+/* ⭐ A KEYBOARD IN USE WITH NO STREAM (rhoquinn8217, 2026-12-23: "The key in the main
+ * aurora-tv dash needs to switch to keyboard keys when using the keyboard"). The why is
+ * in the header. The keyboards the grab would take over a stream are opened here while
+ * none runs and read WITHOUT being taken; a key going down on one says a keyboard is
+ * what is in use (ui/common/pad_hint.h), and nothing else is done with what is read.
+ * App's loop only, but for s_background, which the threads that queue events write. */
+#define IDLE_NODES_MAX 8
+#define IDLE_NODE_NUMBERS 64
+#define IDLE_SCAN_MS 1000u   /* how often the device list is asked whether it changed */
+#define IDLE_READ_MS 20u     /* how often the keyboards are read: which is in use, not what is typed */
+/* linux/input.h's BTN_MISC: from here up a "key" is a mouse's or a controller's button. */
+#define EVDEV_FIRST_BUTTON 0x100
+static int s_idle_fds[IDLE_NODES_MAX];
+static int s_idle_numbers[IDLE_NODES_MAX];   /* each one's event node, beside its handle */
+static int s_idle_n = 0;
+static bool s_idle_looked = false;
+static Uint32 s_idle_hash = 0;
+static Uint32 s_idle_scan_at = 0;
+static Uint32 s_idle_read_at = 0;
+static bool s_state_watching = false;
+static SDL_atomic_t s_background;
+
+/* Aurora behind another app, or in front again. ⚠️ Called on the thread that queues the
+ * event: it only stores. */
+static int SDLCALL app_state_watch(void *userdata, SDL_Event *event) {
+    (void) userdata;
+    if (event->type == SDL_APP_WILLENTERBACKGROUND) {
+        SDL_AtomicSet(&s_background, 1);
+    } else if (event->type == SDL_APP_DIDENTERFOREGROUND) {
+        SDL_AtomicSet(&s_background, 0);
+    }
+    return 1;
+}
+
+/* Every keyboard watched is closed, and the next look opens them again. */
+static void idle_stop(void) {
+    if (!s_idle_looked && s_idle_n == 0) {
+        return;
+    }
+    for (int i = 0; i < s_idle_n; i++) {
+        close(s_idle_fds[i]);
+    }
+    if (s_idle_n > 0) {
+        keyboard_log("no longer watching %d keyboard node(s) for use outside a stream", s_idle_n);
+    }
+    s_idle_n = 0;
+    s_idle_looked = false;
+    s_idle_scan_at = 0;
+}
+
+/* One watched keyboard closed, its place taken by the last one. */
+static void idle_drop(int at) {
+    close(s_idle_fds[at]);
+    s_idle_n--;
+    s_idle_fds[at] = s_idle_fds[s_idle_n];
+    s_idle_numbers[at] = s_idle_numbers[s_idle_n];
+}
+
+static bool idle_holds(int number) {
+    for (int i = 0; i < s_idle_n; i++) {
+        if (s_idle_numbers[i] == number) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A sysfs file's one line, its end trimmed. False when it cannot be read. */
+static bool idle_sysfs_line(const char *path, char *line, size_t size) {
+    FILE *f = fopen(path, "r");
+    if (f == NULL) {
+        return false;
+    }
+    size_t len = fread(line, 1, size - 1, f);
+    const bool failed = ferror(f) != 0;
+    fclose(f);
+    if (failed) {
+        return false;
+    }
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == ' ')) {
+        len--;
+    }
+    line[len] = '\0';
+    return true;
+}
+
+/* ⛔ A NODE THAT CANNOT BE ONE OF THE GRAB'S KEYBOARDS IS NEVER OPENED. On these sets
+ * every CLOSE of an event node waits some 40 ms for the kernel. Measured on the C1,
+ * 2026-12-23: its 21 nodes opened and tested, and the 18 that were no keyboard closed
+ * again, took 738 ms of ONE pass of the app's loop, at every start of the app and
+ * every time a device came or went. So two of the grab's own questions are put to
+ * sysfs first, which costs nothing: a physical path (webOS's own devices have none),
+ * and left Ctrl and A among the keys (KEYBOARD_LOW_KEYS, what is_usb_keyboard asks
+ * first). What passes is opened and put to the grab's test itself. Where sysfs cannot
+ * be read, the node is asked as before. */
+static bool idle_may_be_keyboard(int number) {
+    char path[80];
+    char line[512];
+    snprintf(path, sizeof(path), "/sys/class/input/event%d/device/phys", number);
+    if (!idle_sysfs_line(path, line, sizeof(line))) {
+        return true;
+    }
+    if (line[0] == '\0') {
+        return false;
+    }
+    snprintf(path, sizeof(path), "/sys/class/input/event%d/device/capabilities/key", number);
+    if (!idle_sysfs_line(path, line, sizeof(line))) {
+        return true;
+    }
+    /* Words in hexadecimal, the lowest keys in the LAST one (keyboards_hash). */
+    const char *last = strrchr(line, ' ');
+    last = last != NULL ? last + 1 : line;
+    return (strtoull(last, NULL, 16) & KEYBOARD_LOW_KEYS) == KEYBOARD_LOW_KEYS;
+}
+
+/* The grab's own keyboards (platform/webos/keyboard_evdev.c), webOS's own left out as
+ * the grab leaves them: the remote must not count as a keyboard. ⓘ A keyboard already
+ * watched stays open, as a close is what costs (above). One that went is dropped
+ * first: its node's number may be another device's by now. */
+static void idle_open(void) {
+    for (int i = 0; i < s_idle_n; i++) {
+        char name[8] = "";
+        if (ioctl(s_idle_fds[i], EVDEV_GET_NAME(sizeof(name) - 1), name) < 0) {
+            idle_drop(i);
+            i--;
+        }
+    }
+    for (int number = 0; number < IDLE_NODE_NUMBERS && s_idle_n < IDLE_NODES_MAX; number++) {
+        if (idle_holds(number) || !idle_may_be_keyboard(number)) {
+            continue;
+        }
+        char path[32];
+        snprintf(path, sizeof(path), "/dev/input/event%d", number);
+        const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) {
+            continue;
+        }
+        if (!keyboard_evdev_is_keyboard(fd) || !node_has_physical_path(fd)) {
+            close(fd);
+            continue;
+        }
+        char name[96] = "";
+        (void) ioctl(fd, EVDEV_GET_NAME(sizeof(name) - 1), name);
+        s_idle_fds[s_idle_n] = fd;
+        s_idle_numbers[s_idle_n] = number;
+        s_idle_n++;
+        keyboard_log("watching %s (%s) for use outside a stream, not taken", path,
+                     name[0] != '\0' ? name : "no name");
+    }
+}
+
+static void idle_watch(void) {
+    if (!s_state_watching) {
+        s_state_watching = true;
+        SDL_AddEventWatch(app_state_watch, NULL);
+    }
+    /* ⛔ Nothing is read, or held open, while another app is in front: what is typed
+     * there is not Aurora's to hear. */
+    if (SDL_AtomicGet(&s_background) != 0) {
+        idle_stop();
+        return;
+    }
+    const Uint32 now = SDL_GetTicks();
+    if (!s_idle_looked || SDL_TICKS_PASSED(now, s_idle_scan_at)) {
+        s_idle_scan_at = now + IDLE_SCAN_MS;
+        const char *source = NULL;
+        const Uint32 hash = input_devices_hash(&source);
+        if (!s_idle_looked || hash != s_idle_hash) {
+            /* ⓘ The keyboards watched already stay; the new ones are added (idle_open). */
+            s_idle_looked = true;
+            s_idle_hash = hash;
+            idle_open();
+        }
+    }
+    if (s_idle_n == 0 || !SDL_TICKS_PASSED(now, s_idle_read_at)) {
+        return;
+    }
+    s_idle_read_at = now + IDLE_READ_MS;
+    bool pressed = false;
+    for (int i = 0; i < s_idle_n; i++) {
+        /* ⓘ A bounded burst, as the bridged nodes are read. */
+        for (int burst = 0; burst < 64; burst++) {
+            struct evdev_event ev;
+            const ssize_t got = read(s_idle_fds[i], &ev, sizeof(ev));
+            if (got != (ssize_t) sizeof(ev)) {
+                if (got < 0 && errno == ENODEV) {
+                    /* ⛔ The device went: closed at once (the header), its place taken
+                     * by the last one. */
+                    idle_drop(i);
+                    i--;
+                }
+                break;
+            }
+            if (ev.type == EVDEV_TYPE_KEY && ev.value == 1 && ev.code < EVDEV_FIRST_BUTTON) {
+                pressed = true;
+            }
+        }
+    }
+    if (pressed) {
+        pad_hint_keyboard_used();
+    }
+}
+
 void bridge_keyboard_tick(bool overlay_shown) {
     stream_input_t *input = live_input();
     if (overlay_shown != s_overlay_open) {
@@ -1013,8 +1221,12 @@ void bridge_keyboard_tick(bool overlay_shown) {
         s_look_waiting_since = 0;
         memset(s_fed_down, 0, sizeof(s_fed_down));
         s_reader_in_overlay = false;
+        /* A keyboard in use on Aurora's own screens: the launcher's key follows it. */
+        idle_watch();
         return;
     }
+    /* A stream: the grab reads the keyboards now, and says so itself. */
+    idle_stop();
     watch_input_devices();
     if (s_look_again_at == 0 || !SDL_TICKS_PASSED(SDL_GetTicks(), s_look_again_at)) {
         return;

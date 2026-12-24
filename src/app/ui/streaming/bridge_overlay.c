@@ -10,6 +10,7 @@
 #include "util/i18n.h"
 #include "util/bus.h"
 #include "util/user_event.h"
+#include "util/log_overlay.h"
 #include "ui/ui_input.h"
 #include "util/font.h"   /* app_fonts_t, which the theme's header names */
 #include "lvgl/font/material_icons_regular_symbols.h"
@@ -20,6 +21,7 @@
 #include "ctm_panel.h"
 #include "bridge_prompt.h"
 #include "desktop_mode.h"
+#include "input/tv_cursor.h"
 #include "ui/common/bt_panel.h"
 #include "ui/common/button_hint.h"
 #include "ui/common/menu_page.h"
@@ -30,9 +32,10 @@
  * corners, colours and focus ring, so that these four and upstream's two read as one
  * set. The merge guard says when upstream changes one of the lines copied here.
  * ⓘ Three things differ, each on purpose:
- *   - 72 high where upstream's are 84, its own two with them, so that three rows of
- *     cards fit above Settings on a TV, and 64 on a screen wider than a TV's
- *     (card_height(), below);
+ *   - 64 high on a screen wider than a TV's, upstream's own two with them, where
+ *     upstream's are 72 (card_height(), below). ⓘ Until upstream's 1.7.0 its cards were
+ *     84 and these 72 on a TV, so that three rows of cards fit above Settings; 1.7.0
+ *     made its own 72 to fit its new "On-screen log" row;
  *   - 8 at the sides where upstream has 10, and the words as wide as they are rather
  *     than cut to the card with dots: "Desktop Mode" is as wide as the room 10 leaves;
  *   - a card that is on is the theme's violet (this fork's accent,
@@ -49,13 +52,17 @@
 #define CARD_ON ml_color_hex(ML_COLOR_PRIMARY_DIM)
 
 /* How high a card is. Three rows of 72, with what stands above and under them (the
- * title, Settings, the two pills, the hints), need a screen 496 units tall. A 16:9
- * one is 540. One that is wider is 480 whatever its size, as the app then takes its
- * scale from the screen's height (ui_display_size() in ui/root.c): on a 3440x1440
- * monitor the hints under the cards stood half below the screen's edge (2026-12-14).
- * Three rows of 64 fit there. */
+ * title, upstream's "On-screen log" row since its 1.7.0, Settings, the two pills, the
+ * hints), need a screen 536 units tall. A 16:9 one is 540. One that is wider is 480
+ * whatever its size, as the app then takes its scale from the screen's height
+ * (ui_display_size() in ui/root.c): on a 3440x1440 monitor the hints under the cards
+ * stood half below the screen's edge (2026-12-14). Three rows of 64 fit there, with
+ * the two rows under them side by side (bridge_overlay_rows_create).
+ * ⓘ The control port's `ui` says by how much the menu is too tall for its screen
+ * (menu_over=, bridge_overlay_menu_over()): 0 on every screen is the check. */
+#define SCREEN_IS_TALL() (lv_disp_get_ver_res(NULL) >= LV_DPX(500))
 static lv_coord_t card_height(void) {
-    return lv_disp_get_ver_res(NULL) >= LV_DPX(500) ? LV_DPX(72) : LV_DPX(64);
+    return SCREEN_IS_TALL() ? LV_DPX(72) : LV_DPX(64);
 }
 
 /* The points of the Bluetooth card's mark, which the line goes on reading. */
@@ -66,12 +73,17 @@ static lv_point_t s_bt_mark[6];
 static streaming_controller_t *s_controller = NULL;
 static lv_obj_t *s_cards = NULL;
 
+/* Upstream's "On-screen log" row and its Settings row stand side by side
+ * (bridge_overlay_rows_create). */
+static bool s_rows_paired = false;
+
 static void open_listener_config(lv_event_t *event);
 static void open_bt_devices(lv_event_t *event);
 static void toggle_desktop_mode(lv_event_t *event);
 static void desktop_look(void);
 static void stats_look(void);
 static void usb_bridge_look(void);
+static void cursor_hint_look(void);
 
 /* ⭐ DS5-USBIP IS FADED WHILE NOTHING IS BRIDGED, AND STILL SELECTABLE
  * (rhoquinn8217, 2026-10-02). Faded, as the USB Bridge panel greys a button it
@@ -109,11 +121,12 @@ static void ds5usbip_tick(lv_timer_t *timer) {
     if (ready >= 0) {
         ds5usbip_look(ready == 0);
     }
-    /* And Desktop Mode's check, the Stats card's state and the USB Bridge card's, on the
-     * same timer (below). */
+    /* And Desktop Mode's check, the Stats card's state, the USB Bridge card's and the
+     * key's TV cursor entry, on the same timer (below). */
     desktop_look();
     stats_look();
     usb_bridge_look();
+    cursor_hint_look();
 }
 
 /* ⭐ A CHECK ON DESKTOP MODE WHILE IT IS ON (rhoquinn8217, 2026-11-11: "replace the full
@@ -204,10 +217,12 @@ static void desktop_badge_create(lv_obj_t *card) {
  * should cycle through 3 states, off, compact stats and full stats. Lets not use the
  * check to show it's on or off. Instead Append the title of the button to change based
  * on the it's current state"). Upstream's card pins its stats over the game and unpins
- * them, and the panel's shape is the setting "Compact stats". Here a click on the card
- * (R1 and a keyboard's End click it) goes off, compact, full, off: compact pins the bar,
- * full pins the full panel, off unpins them (bridge_overlay_stats_cycle, one line in
- * upstream's handler). The check it had earlier that day is gone.
+ * them, and the panel's shape is a setting of its own (a switch, "Compact stats", when
+ * this was asked; "Statistics style" since its 1.7.0, the last paragraph here). Here a
+ * click on the card (R1 and a keyboard's End click it) went off, compact, full, off:
+ * compact pins the bar, full pins the full panel, off unpins them
+ * (bridge_overlay_stats_cycle, one line in upstream's handler). The check it had earlier
+ * that day is gone.
  * ⭐ THE STATE IN WORDS, AFTER THE CARD'S OWN (2026-12-17: "I want to use actual text
  * instead of the symbols. Use, off, compact and full instead of the 3 symbols"): "Stats
  * off", "Stats compact", "Stats full", in upstream's label itself, so the type and the
@@ -224,28 +239,48 @@ static void desktop_badge_create(lv_obj_t *card) {
  * state and the word alone says which; the blue is a deeper one (60A5FA) than the light
  * shade the violet needed (93C5FD).
  * ⓘ READ OFF THE STATS AS THEY ARE, so every other way they change shows too (the pin
- * and the switch on the panel, Settings' "Compact stats", upstream's toggle of the pin):
- * the words are put on the label again, on the timer above, whenever it holds others.
+ * and the switch on the panel, Settings' "Statistics style", upstream's toggle of the
+ * pin): the words are put on the label again, on the timer above, whenever it holds
+ * others.
  * ⓘ With the menu open the panel is always the full one ("The stats while the menu is
- * open", below): the bar shows once the menu closes. */
+ * open", below): the bar or the pill shows once the menu closes.
+ * ⭐ A FOURTH STATE SINCE UPSTREAM'S 1.7.0, which made "Compact stats" a choice of three
+ * ("Statistics style": Detailed, Compact, and Micro, a small pill with the frame rate and
+ * the latency). The card goes off, micro, compact, full, off, smallest first, and says
+ * "(micro)" in amber. ⓘ The order is one switch (bridge_overlay_stats_cycle). */
 typedef enum {
     STATS_OFF = 0,
+    STATS_MICRO,
     STATS_COMPACT,
     STATS_FULL,
+    STATS_STATES,
 } stats_state_t;
 
 /* Upstream's own words on the card as it made them ("Stats", translated), empty while
  * no menu is up; and the states' words, translated once per menu as this file's others
  * are (bridge_overlay_cards_create). */
 static char s_stats_title[48];
-static const char *s_stats_words[3];
+static const char *s_stats_words[STATS_STATES];
 
 /* Each state's colour, as LVGL's recolour marks want it (six hex digits, no "#"). */
-static const char *const s_stats_colours[3] = {
+static const char *const s_stats_colours[STATS_STATES] = {
     [STATS_OFF] = "9CA3AF",     /* grey: upstream's own, its menu's captions */
+    [STATS_MICRO] = "FBBF24",   /* amber */
     [STATS_COMPACT] = "4ADE80", /* green */
     [STATS_FULL] = "60A5FA",    /* blue */
 };
+
+/* The style the panel was last built in (bridge_overlay_stats_build): upstream's
+ * STATS_STYLE_*. ⓘ Kept here because upstream's panel itself does not say: its bar and
+ * its pill both have the one-line label. */
+static int s_stats_built = STATS_STYLE_DETAILED;
+
+/* Upstream's setting "Statistics style", and Detailed for a value it does not know, as
+ * upstream's own lines read it. */
+static int stats_setting(void) {
+    const int style = app_configuration != NULL ? app_configuration->stats_style : STATS_STYLE_DETAILED;
+    return style == STATS_STYLE_COMPACT || style == STATS_STYLE_MICRO ? style : STATS_STYLE_DETAILED;
+}
 
 /* Text put outside a recolour mark as it reads: a "#" in it written twice, as LVGL wants. */
 static void recolour_plain(char *out, size_t size, const char *text) {
@@ -264,7 +299,16 @@ static stats_state_t stats_state(const streaming_controller_t *controller) {
     if (controller == NULL || controller->stats == NULL || lv_obj_get_parent(controller->stats) != lv_layer_top()) {
         return STATS_OFF;
     }
-    return app_configuration->show_stats_compact ? STATS_COMPACT : STATS_FULL;
+    /* ⓘ By the setting, not by the panel as it is built: with the menu open that is
+     * always the full one. */
+    switch (stats_setting()) {
+        case STATS_STYLE_MICRO:
+            return STATS_MICRO;
+        case STATS_STYLE_COMPACT:
+            return STATS_COMPACT;
+        default:
+            return STATS_FULL;
+    }
 }
 
 /* A card's words: the one label in the small type, on upstream's cards (its dock_card)
@@ -380,6 +424,119 @@ static void usb_bridge_look(void) {
     lv_label_set_text(s_usb_label, wanted);
 }
 
+/* ⭐ THE KEY'S THIRD ENTRY: OPTIONS SWITCHES THE TV CURSOR FOR THE CONTROLLERS
+ * (rhoquinn8217, 2026-12-23: "I have the mouse default to use the TV cursor. I want a
+ * quick way to toggle it on or off. I was thinking about another button in the menu but
+ * it's full."; and of the places offered, a third entry in the key at the bottom of the
+ * menu: "A but use the options button instead."). input/tv_cursor.h says what is
+ * switched: the controllers' use of the TV cursor, for this stream, and never the TV's
+ * own switch.
+ * Options' mark as this fork's lists draw it (Desktop Mode's list has the same button
+ * for the same switch), then "TV cursor": green while it is on, dim while it is paused,
+ * and dim too while the TV cursor itself is off and there is nothing to switch. A click
+ * does what Options does, as a click on the key's other entries does what they say.
+ * ⓘ SHORT, AND THE KEY'S ENTRIES CLOSER TOGETHER, BECAUSE THAT LINE IS FULL AS WELL. On
+ * a 16:9 screen the menu's line is 326 units and upstream's two entries leave about 90 of
+ * them beside a pad's caps and 56 beside a keyboard's (measured on the C1). "TV cursor
+ * (on)" with upstream's own cap for the button, a pill sized for the word "Options", is
+ * about 170, and the menu has no height for a second line (card_height). So the state is
+ * the colour, the mark is this fork's small one, and the entries stand 10 units apart
+ * where upstream has 18.
+ * ⓘ No mark while the key shows a keyboard's keys: a keyboard has no key for it, and
+ * the line is fuller still there. The entry stays, to say the state and to be clicked.
+ * ⓘ Read off the switch on the cards' timer, so every way it changes shows (Options in
+ * Desktop Mode, the alignment bar, the control port), and at once after a press here. */
+#define CURSOR_HINT_ON lv_color_hex(0x4ADE80)  /* the cards' green, "(online)" */
+#define CURSOR_HINT_OFF lv_color_hex(0x6B7280) /* dimmer than the key's own words */
+#define CURSOR_HINT_GAP LV_DPX(10)
+
+static lv_obj_t *s_cursor_hint = NULL;
+static lv_obj_t *s_cursor_mark = NULL;
+static lv_obj_t *s_cursor_words = NULL;
+/* The colour of the key's own words, read off upstream's first entry. */
+static lv_color_t s_cursor_plain;
+/* What the entry was last drawn as: the set its mark is in (-1 for none, -2 before the
+ * first look), and lit or dim. */
+static int s_cursor_set = -2;
+static int s_cursor_lit = -1;
+/* Options down in the menu, alone: whose, and since when (0 for not). */
+static SDL_JoystickID s_cursor_tap_pad = -1;
+static uint32_t s_cursor_tap_since = 0;
+
+/* ⓘ NEVER A LINE MORE. Upstream's key wraps, for longer words in another language, and
+ * the menu has no height for the line that would add. An entry that does not fit beside
+ * upstream's two loses its words, and where its mark alone does not fit either, or it
+ * has none, the entry goes: Options still switches. Measured, the line's height with
+ * the entry out of it and then in it, whenever the caps beside it change. */
+static void cursor_hint_fit(void) {
+    lv_obj_t *bar = lv_obj_get_parent(s_cursor_hint);
+    lv_obj_add_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(bar);
+    const lv_coord_t without = lv_obj_get_height(bar);
+    lv_obj_clear_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_cursor_words, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(bar);
+    if (lv_obj_get_height(bar) <= without) {
+        return;
+    }
+    if (s_cursor_mark != NULL) {
+        lv_obj_add_flag(s_cursor_words, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(bar);
+        if (lv_obj_get_height(bar) <= without) {
+            return;
+        }
+    }
+    lv_obj_add_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void cursor_hint_look(void) {
+    if (s_cursor_hint == NULL || s_cursor_words == NULL) {
+        return;
+    }
+    const int lit = tv_cursor_pads_on() ? 1 : 0;
+    const int set = pad_hint_keyboard_look() ? -1 : (int) pad_hint_family();
+    if (set == s_cursor_set && lit == s_cursor_lit) {
+        return;
+    }
+    /* The mark is made in one set and one colour: made again when either changes. */
+    if (s_cursor_mark != NULL) {
+        lv_obj_del(s_cursor_mark);
+        s_cursor_mark = NULL;
+    }
+    if (set >= 0) {
+        s_cursor_mark = pad_mark_create(s_cursor_hint, PAD_MARK_MENU, (pad_family_t) set, check_size(s_cursor_hint),
+                                        lit ? s_cursor_plain : CURSOR_HINT_OFF);
+        lv_obj_move_to_index(s_cursor_mark, 0);
+    }
+    lv_obj_set_style_text_color(s_cursor_words, lit ? CURSOR_HINT_ON : CURSOR_HINT_OFF, 0);
+    const bool caps_changed = set != s_cursor_set;
+    s_cursor_set = set;
+    s_cursor_lit = lit;
+    if (caps_changed) {
+        cursor_hint_fit();
+    }
+}
+
+static void cursor_hint_toggle(const char *how) {
+    tv_cursor_pads_toggle(how);
+    cursor_hint_look();
+}
+
+static void cursor_hint_clicked(lv_event_t *event) {
+    (void) event;
+    cursor_hint_toggle("its entry in the menu's key clicked");
+}
+
+static void cursor_hint_deleted(lv_event_t *event) {
+    /* ⓘ Only the entry these name: a screen made before the last one went may go after. */
+    if (lv_event_get_target(event) != s_cursor_hint) {
+        return;
+    }
+    s_cursor_hint = NULL;
+    s_cursor_mark = NULL;
+    s_cursor_words = NULL;
+}
+
 /* Everything kept about a streaming screen goes with it, the timer first, or it would
  * fire at freed cards. ⓘ On the DS5-USBIP card's own delete: the four go together. */
 static void cards_deleted(lv_event_t *event) {
@@ -390,6 +547,7 @@ static void cards_deleted(lv_event_t *event) {
         lv_timer_del(s_ds5usbip_timer);
         s_ds5usbip_timer = NULL;
     }
+    /* ⓘ The key's entry clears its own three as it goes (cursor_hint_deleted). */
     s_ds5usbip = NULL;
     s_ds5usbip_greyed = -1;
     s_desktop = NULL;
@@ -411,10 +569,18 @@ static bool is_shown(const lv_obj_t *obj) {
  * own cards (its dock_navigate), which names its Keyboard and Mouse and none of these.
  * This reads the same grid off the screen instead: the stats panel's two buttons
  * "above" the cards while that panel is shown, as upstream has them; the cards that
- * are shown, two to a row, in the order the panel lays them out; Settings; then
- * Disconnect and Quit game. So it holds with bridging off, and whatever cards a later
- * upstream adds. */
-#define GRID_ROWS 10
+ * are shown, two to a row, in the order the panel lays them out; upstream's "On-screen
+ * log" row (its 1.7.0) and Settings, in one row where a short screen has them side by
+ * side (bridge_overlay_rows_create); Disconnect and Quit game; and last the close
+ * button of upstream's log panel while that panel is up, "below" the menu as upstream
+ * has it. So it holds with bridging off, and whatever cards a later upstream adds.
+ * ⓘ The stats panel's buttons and the log panel's close button are not inside the
+ * menu: an arrow pressed ON one of them is upstream's own (its dock_navigate, by its
+ * table), which leads back into the menu; only the way TO them is here. */
+#define GRID_ROWS 14
+/* The rows after the cards: the log row, Settings, Disconnect and Quit game, the log
+ * panel's close button. */
+#define GRID_ROWS_AFTER 4
 
 typedef struct {
     lv_obj_t *at[GRID_ROWS][2];
@@ -424,7 +590,10 @@ typedef struct {
 
 static void grid_read(const streaming_controller_t *controller, grid_t *grid) {
     memset(grid, 0, sizeof(*grid));
-    if (is_shown(controller->stats) && controller->stats_compact_btn != NULL && controller->stats_pin != NULL) {
+    /* ⓘ Not while upstream hides the two (its pill does, pinned): the focus would go off
+     * the screen. */
+    if (is_shown(controller->stats) && (controller->stats_buttons == NULL || is_shown(controller->stats_buttons)) &&
+        controller->stats_compact_btn != NULL && controller->stats_pin != NULL) {
         grid->at[0][0] = controller->stats_compact_btn;
         grid->at[0][1] = controller->stats_pin;
         grid->rows = 1;
@@ -432,7 +601,7 @@ static void grid_read(const streaming_controller_t *controller, grid_t *grid) {
     grid->cards = grid->rows;
     int col = 0;
     const uint32_t count = s_cards != NULL ? lv_obj_get_child_cnt(s_cards) : 0;
-    for (uint32_t i = 0; i < count && grid->rows < GRID_ROWS - 2; i++) {
+    for (uint32_t i = 0; i < count && grid->rows < GRID_ROWS - GRID_ROWS_AFTER; i++) {
         lv_obj_t *card = lv_obj_get_child(s_cards, (int32_t) i);
         if (!is_shown(card)) {
             continue;
@@ -446,9 +615,21 @@ static void grid_read(const streaming_controller_t *controller, grid_t *grid) {
     if (col != 0) {
         grid->rows++;
     }
-    grid->at[grid->rows++][0] = controller->settings_btn;
+    if (s_rows_paired) {
+        grid->at[grid->rows][0] = controller->log_btn;
+        grid->at[grid->rows++][1] = controller->settings_btn;
+    } else {
+        if (is_shown(controller->log_btn)) {
+            grid->at[grid->rows++][0] = controller->log_btn;
+        }
+        grid->at[grid->rows++][0] = controller->settings_btn;
+    }
     grid->at[grid->rows][0] = controller->suspend_btn;
     grid->at[grid->rows++][1] = controller->quit_btn;
+    lv_obj_t *log_close = log_overlay_is_enabled() ? log_overlay_get_close_btn() : NULL;
+    if (log_close != NULL && lv_obj_get_group(log_close) == controller->group) {
+        grid->at[grid->rows++][0] = log_close;
+    }
 }
 
 static void navigate(streaming_controller_t *controller, uint32_t key) {
@@ -703,6 +884,7 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
         const char *words = title != NULL ? lv_label_get_text(title) : NULL;
         snprintf(s_stats_title, sizeof(s_stats_title), "%s", words != NULL ? words : "");
         s_stats_words[STATS_OFF] = locstr("off");
+        s_stats_words[STATS_MICRO] = locstr("micro");
         s_stats_words[STATS_COMPACT] = locstr("compact");
         s_stats_words[STATS_FULL] = locstr("full");
     }
@@ -726,6 +908,141 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
     lv_group_focus_obj(desktop);
 }
 
+void bridge_overlay_hints_create(streaming_controller_t *controller, lv_obj_t *hints) {
+    if (controller == NULL || controller != s_controller || hints == NULL) {
+        return;
+    }
+    lv_obj_t *first = lv_obj_get_child(hints, 0);
+    lv_obj_t *first_words = first != NULL ? lv_obj_get_child(first, -1) : NULL;
+    s_cursor_plain = first_words != NULL ? lv_obj_get_style_text_color(first_words, LV_PART_MAIN)
+                                         : lv_color_hex(0xC8CCD4);
+
+    /* An entry as upstream makes its own (button_hint_bar_add): a row, the mark and then
+     * the words. A pointer's alone, as those are (ui/common/pad_hint.c): in no focus
+     * group, and a click takes no focus. */
+    lv_obj_t *item = lv_obj_create(hints);
+    lv_obj_remove_style_all(item);
+    lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(item, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(item, LV_DPX(6), 0);
+    lv_obj_set_style_opa(item, LV_OPA_60, LV_STATE_PRESSED);
+    lv_obj_t *words = lv_label_create(item);
+    lv_obj_clear_flag(words, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_text_font(words, lv_theme_get_font_small(hints), 0);
+    lv_label_set_text(words, locstr("TV cursor"));
+    lv_obj_add_event_cb(item, cursor_hint_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(item, cursor_hint_deleted, LV_EVENT_DELETE, NULL);
+    /* Three entries on the key's one line: closer together (the note at cursor_hint_look). */
+    lv_obj_set_style_pad_column(hints, CURSOR_HINT_GAP, 0);
+
+    /* ⓘ Its mark, its colour and whether it fits come with the cards' timer's first pass
+     * (cursor_hint_look), a quarter of a second on and long before the menu is opened:
+     * the line is measured once the whole screen is made. */
+    s_cursor_hint = item;
+    s_cursor_words = words;
+    s_cursor_mark = NULL;
+    s_cursor_set = -2;
+    s_cursor_lit = -1;
+    s_cursor_tap_since = 0;
+}
+
+/* Does the menu's own page have the buttons: the menu up, not on upstream's Shortcuts or
+ * quick Settings pages, and not under a page, a window or a keyboard opened over the
+ * menu, each of which has the buttons in a group of its own. */
+static bool menu_page_has_buttons(void) {
+    if (s_controller == NULL || s_cursor_hint == NULL || s_controller->global == NULL || !streaming_overlay_shown()) {
+        return false;
+    }
+    return !is_shown(s_controller->page_shortcuts) && !is_shown(s_controller->page_quick) &&
+           app_input_get_group(&s_controller->global->ui.input) == s_controller->group;
+}
+
+/* Is another of that controller's buttons down, as SDL has them now. */
+static bool pad_holds_another(SDL_JoystickID which) {
+    SDL_GameController *pad = SDL_GameControllerFromInstanceID(which);
+    if (pad == NULL) {
+        return false;
+    }
+    for (int button = 0; button < SDL_CONTROLLER_BUTTON_MAX; button++) {
+        if (button != SDL_CONTROLLER_BUTTON_START &&
+            SDL_GameControllerGetButton(pad, (SDL_GameControllerButton) button)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void bridge_overlay_pad_start(const SDL_Event *event) {
+    if (event == NULL || (event->type != SDL_CONTROLLERBUTTONDOWN && event->type != SDL_CONTROLLERBUTTONUP) ||
+        event->cbutton.button != SDL_CONTROLLER_BUTTON_START) {
+        return;
+    }
+    /* ⭐ A TAP, as over the stream (stream/input/lock_keys.c): down with nothing else
+     * held, and up again in time with nothing else held. So the chord that opens the
+     * menu, pressed again with the menu up, switches nothing, and neither does Options
+     * held, which over the stream stops the rebinds. */
+    const uint32_t since = s_cursor_tap_pad == event->cbutton.which ? s_cursor_tap_since : 0;
+    s_cursor_tap_since = 0;
+    if (!menu_page_has_buttons() || pad_holds_another(event->cbutton.which)) {
+        return;
+    }
+    if (event->type == SDL_CONTROLLERBUTTONDOWN) {
+        s_cursor_tap_pad = event->cbutton.which;
+        s_cursor_tap_since = SDL_GetTicks() | 1u;
+        return;
+    }
+    if (since != 0 && (Sint32) (SDL_GetTicks() - since) < TV_CURSOR_PADS_TAP_MS) {
+        cursor_hint_toggle("Options tapped in the menu");
+    }
+}
+
+void bridge_overlay_rows_create(streaming_controller_t *controller) {
+    s_rows_paired = false;
+    lv_obj_t *log = controller->log_btn;
+    lv_obj_t *settings = controller->settings_btn;
+    if (log == NULL || settings == NULL || SCREEN_IS_TALL()) {
+        return;
+    }
+    /* A row as upstream makes the one for Disconnect and Quit game, where its log row is. */
+    lv_obj_t *row = lv_obj_create(lv_obj_get_parent(log));
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_gap(row, LV_DPX(10), 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_move_to_index(row, (int32_t) lv_obj_get_index(log));
+    lv_obj_set_parent(log, row);
+    lv_obj_set_parent(settings, row);
+    lv_obj_set_flex_grow(log, 1);
+    lv_obj_set_flex_grow(settings, 1);
+    s_rows_paired = true;
+}
+
+int bridge_overlay_menu_over(void) {
+    if (s_controller == NULL || s_controller->page_main == NULL) {
+        return -1;
+    }
+    lv_obj_t *page = s_controller->page_main;
+    lv_obj_update_layout(page);
+    lv_area_t box;
+    lv_obj_get_content_coords(page, &box);
+    lv_coord_t lowest = box.y1;
+    const uint32_t count = lv_obj_get_child_cnt(page);
+    for (uint32_t i = 0; i < count; i++) {
+        lv_obj_t *child = lv_obj_get_child(page, (int32_t) i);
+        if (is_shown(child)) {
+            lv_area_t at;
+            lv_obj_get_coords(child, &at);
+            lowest = LV_MAX(lowest, at.y2);
+        }
+    }
+    return lowest > box.y2 ? (int) (lowest - box.y2) : 0;
+}
+
 bool bridge_overlay_stats_area(lv_area_t *area) {
     if (s_controller == NULL || !streaming_stats_shown() || !is_shown(s_controller->stats)) {
         return false;
@@ -737,14 +1054,39 @@ bool bridge_overlay_stats_area(lv_area_t *area) {
     return true;
 }
 
-bool bridge_overlay_stats_compact(void) {
-    return app_configuration->show_stats_compact && !streaming_overlay_shown();
+int bridge_overlay_stats_style(void) {
+    return streaming_overlay_shown() ? STATS_STYLE_DETAILED : stats_setting();
+}
+
+int bridge_overlay_stats_build(void) {
+    s_stats_built = bridge_overlay_stats_style();
+    return s_stats_built;
+}
+
+int bridge_overlay_stats_built(void) {
+    return s_stats_built;
+}
+
+/* A style's name, for the log. */
+static const char *stats_style_name(int style) {
+    return style == STATS_STYLE_MICRO ? "micro" : style == STATS_STYLE_COMPACT ? "compact" : "full";
+}
+
+const char *bridge_overlay_stats_panel(void) {
+    return s_controller == NULL || s_controller->stats == NULL ? "none" : stats_style_name(s_stats_built);
 }
 
 void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller)) {
     lv_obj_t *old_stats = controller->stats;
-    /* ⓘ Upstream's own sign of the shape built: only the bar has the one-line label. */
-    if (old_stats == NULL || (controller->stats_compact_label != NULL) == bridge_overlay_stats_compact()) {
+    if (old_stats == NULL) {
+        return;
+    }
+    if (s_stats_built == bridge_overlay_stats_style()) {
+        /* The same panel, but its place follows the menu: beside it while it is open, and
+         * back where "Statistics position" has a pinned panel once it closes. Upstream
+         * places the panel as the menu opens and never as it closes, its pinned panel
+         * staying where it is. */
+        streaming_stats_fit(controller);
         return;
     }
     lv_obj_t *parent = lv_obj_get_parent(old_stats);
@@ -758,7 +1100,7 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
     const bool key_focus = (on_switch || on_pin) && lv_obj_has_state(focused, LV_STATE_FOCUS_KEY);
 
     commons_log_info("Streaming", "The stats as the menu %s: the %s panel", streaming_overlay_shown() ? "opens" : "closes",
-                     bridge_overlay_stats_compact() ? "compact" : "full");
+                     stats_style_name(bridge_overlay_stats_style()));
     lv_obj_del(old_stats);
     streaming_stats_create(controller, parent);
     bind(controller);
@@ -793,10 +1135,10 @@ void bridge_overlay_stats_buttons(lv_obj_t *compact_btn, lv_obj_t *pin) {
     if (compact_btn == NULL || pin == NULL) {
         return;
     }
-    if (app_configuration->show_stats_compact) {
+    if (stats_setting() != STATS_STYLE_DETAILED) {
         lv_obj_add_state(compact_btn, LV_STATE_CHECKED);
     }
-    if (bridge_overlay_stats_compact()) {
+    if (s_stats_built != STATS_STYLE_DETAILED) {
         /* The bar's switch, on: nothing behind its mark, as with the menu's full panel. */
         lv_obj_set_style_bg_opa(compact_btn, LV_OPA_TRANSP, LV_STATE_CHECKED);
     }
@@ -812,11 +1154,14 @@ void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)
      * switch on the panel saves it. */
     switch (stats_state(controller)) {
         case STATS_OFF:
-            app_configuration->show_stats_compact = true;
+            app_configuration->stats_style = STATS_STYLE_MICRO;
             streaming_toggle_stats_pin();
             break;
+        case STATS_MICRO:
+            app_configuration->stats_style = STATS_STYLE_COMPACT;
+            break;
         case STATS_COMPACT:
-            app_configuration->show_stats_compact = false;
+            app_configuration->stats_style = STATS_STYLE_DETAILED;
             break;
         case STATS_FULL:
         default:
@@ -829,7 +1174,7 @@ void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)
     /* The switch on the panel says the setting by its colour, and is only set so as it is
      * built (bridge_overlay_stats_buttons). */
     if (controller->stats_compact_btn != NULL) {
-        if (app_configuration->show_stats_compact) {
+        if (stats_setting() != STATS_STYLE_DETAILED) {
             lv_obj_add_state(controller->stats_compact_btn, LV_STATE_CHECKED);
         } else {
             lv_obj_clear_state(controller->stats_compact_btn, LV_STATE_CHECKED);
@@ -844,6 +1189,8 @@ const char *bridge_overlay_stats_card(void) {
         return "none";
     }
     switch (stats_state(s_controller)) {
+        case STATS_MICRO:
+            return "micro";
         case STATS_COMPACT:
             return "compact";
         case STATS_FULL:

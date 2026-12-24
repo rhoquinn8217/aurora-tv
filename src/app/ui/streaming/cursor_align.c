@@ -487,6 +487,9 @@ static void open_async(void *p) {
         tv_cursor_log("align bar: not opened, the cursor is webOS's own");
         return;
     }
+    /* Paused for the controllers (input/tv_cursor.h): on again, as the bar is for the
+     * cursor a controller moves too, and shows it where no mouse has been. */
+    tv_cursor_pads_set(true, "the alignment bar");
     bar_open();
 }
 

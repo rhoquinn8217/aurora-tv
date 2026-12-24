@@ -6,6 +6,7 @@
 
 #include <Limelight.h>
 
+#include "input/touchpad_pointer.h"
 #include "stream/input/lock_keys.h"
 #include "stream/input/window_select.h"
 #if defined(TARGET_WEBOS)
@@ -71,6 +72,8 @@ void touchpad_drag_lock_finger_up(const void *state, uint8_t fingers) {
     if (fingers != 0 || !let_go(state)) {
         return;
     }
+    /* The drag ends where the cursor is, not a pass behind it (input/touchpad_pointer.h). */
+    touchpad_pointer_stream_click_point();
     LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
     /* The click is over: Window Select's Alt goes after it, as after any click
      * (stream/input/window_select.h). */

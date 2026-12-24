@@ -114,6 +114,10 @@ void stream_input_exclude_gamepad(stream_input_t *input, app_gamepad_state_t *ga
 
 void stream_input_restore_gamepad(stream_input_t *input, app_gamepad_state_t *gamepad);
 
+/* This fork: the controller mask every packet to the host carries, upstream's own (it leaves out a
+ * pad not announced yet, and one handed to the bridge). Why: ctmbridge/NOTES.md, "One mask for every packet". */
+short stream_input_gamepad_mask(const stream_input_t *input);
+
 void stream_input_handle_key(stream_input_t *input, const SDL_KeyboardEvent *event);
 
 void stream_input_handle_text(stream_input_t *input, const SDL_TextInputEvent *event);

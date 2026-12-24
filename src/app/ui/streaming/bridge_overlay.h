@@ -44,6 +44,8 @@
 
 #include <stdbool.h>
 
+#include <SDL.h>
+
 #include "lvgl.h"
 
 #include "streaming.controller.h"
@@ -54,6 +56,42 @@
  * their place after these in the focus order. */
 void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *cards);
 
+/* ⭐ UPSTREAM'S "ON-SCREEN LOG" ROW AND ITS SETTINGS ROW SIDE BY SIDE ON A SHORT SCREEN.
+ * Upstream's 1.7.0 put a row under its cards that shows and hides its log panel, and
+ * made its cards and rows smaller to fit it: its menu nearly fills a screen 480 units
+ * tall. This fork's menu has a third row of cards. On a 16:9 screen (540 tall) all of it
+ * still fits. On a wider one (480 tall) it does not, by 32 units, so there the two rows
+ * share one: the log row at the left, Settings at the right, each half as wide. Both
+ * stay upstream's own buttons, moved into a row made where the log row was.
+ * Called by upstream's view once both rows are made (one-line hook: ctmbridge/NOTES.md,
+ * "The menu's two rows on a short screen"). */
+void bridge_overlay_rows_create(streaming_controller_t *controller);
+
+/* ⭐ THE KEY'S THIRD ENTRY, AND OPTIONS IN THE MENU: THE TV CURSOR FOR THE CONTROLLERS
+ * (rhoquinn8217, 2026-12-23, asking for "a quick way to toggle it on or off" with the
+ * menu full of buttons, and of a third entry in the key at the bottom of the menu: "A
+ * but use the options button instead."). input/tv_cursor.h says what is switched, and
+ * that it is not the TV's own switch.
+ *   - _hints_create(): after upstream's two entries in `hints`, the main page's key:
+ *     Options' mark and "TV cursor", green while it is on for the controllers and dim
+ *     while it is not. A click on it switches it. Called by upstream's view once its
+ *     two entries are made.
+ *   - _pad_start(): a controller's Options (Menu on an Xbox pad) tapped while the
+ *     menu's own page has the buttons switches it too: down with nothing else held and
+ *     up again within TV_CURSOR_PADS_TAP_MS, as over the stream. Upstream's menu has
+ *     no use for that button, so its key reader hands every button it does not know
+ *     here, and nothing is taken from it. A bridged controller's reaches the menu as
+ *     any other's.
+ * One line each in upstream's files (ctmbridge/NOTES.md, "The menu's TV cursor entry"). */
+void bridge_overlay_hints_create(streaming_controller_t *controller, lv_obj_t *hints);
+
+void bridge_overlay_pad_start(const SDL_Event *event);
+
+/* By how many pixels the menu's main page is taller than its screen: 0 when all of it
+ * fits, and -1 with no stream menu made. For the control port's `ui` (menu_over=), so
+ * that a set nobody is at can be checked after upstream adds a row. */
+int bridge_overlay_menu_over(void);
+
 /* Where upstream's stats panel is on the screen while it is shown, in the menu or pinned
  * over the stream; false when it is not shown. Since upstream v1.4.0 the panel sits at
  * the top left, where this fork's lists are (lock_numpad.c), which keep clear of it. */
@@ -62,16 +100,34 @@ bool bridge_overlay_stats_area(lv_area_t *area);
 /* ⭐ THE STATS IN FULL WHILE THE MENU IS OPEN (rhoquinn8217, 2026-12-16: "I don't want the
  * stats to show up over the menu when it's turned on. It should remain to the left." and
  * "The stats to the left should never be compact in when menu opens. It should show the
- * full stats"). Upstream builds its stats panel as "Compact stats" says, a bar across the
- * top or the full panel, and the bar stays the bar with the menu open; pinned, it runs
- * over the menu. Here the panel is built as this says: the bar only while the menu is
- * closed, so the menu always has the full panel at the top left, pinned or not. Asked by
- * upstream's lines that read the setting to build, size and place the panel (one-line
- * hooks: ctmbridge/NOTES.md, "The stats while the menu is open"). */
-bool bridge_overlay_stats_compact(void);
+ * full stats"). Upstream builds its stats panel as its setting says ("Statistics style"
+ * since its 1.7.0: the full panel, a bar across the screen, or a small pill; "Compact
+ * stats" before that), and a bar stays a bar with the menu open; pinned, the panel is
+ * placed over the menu. Here the panel is the setting's only while the menu is closed:
+ * the menu always has the full panel, pinned or not, and beside the menu, never over it
+ * (in the place "Statistics position" names, moved clear of the menu as upstream moves a
+ * panel that is not pinned). Three calls, for upstream's lines that read the setting to
+ * build, style, size and place the panel (one-line hooks: ctmbridge/NOTES.md, "The stats
+ * while the menu is open"):
+ *   - _style(): the style the panel is to have now, upstream's STATS_STYLE_*: Detailed
+ *     while the menu is open, else the setting;
+ *   - _build(): the same, and noted as the style the panel is built in: the first line
+ *     of upstream's streaming_stats_create();
+ *   - _built(): the style it was last built in, for everything that sizes, places or
+ *     fills the panel as it stands. */
+int bridge_overlay_stats_style(void);
 
-/* Builds the panel again where the shape it has is not the one the line above asks for,
- * as upstream's own switch does: same parent and place among its siblings, shown or
+int bridge_overlay_stats_build(void);
+
+int bridge_overlay_stats_built(void);
+
+/* The style the panel stands in, for the control port's `ui` (stats_style=): "micro",
+ * "compact" or "full", and "none" with no stream menu made. ⓘ Beside stats_card=, which
+ * says the setting: with the menu open the two differ, and that is the rule above. */
+const char *bridge_overlay_stats_panel(void);
+
+/* Builds the panel again where the style it was built in is not the one _style() asks
+ * for, as upstream's own switch does: same parent and place among its siblings, shown or
  * hidden and pinned as it was, the focus on the same button. `bind` is upstream's
  * stats_bind, which connects the new panel's buttons. Called as the menu opens and as it
  * closes. */
@@ -81,7 +137,9 @@ void bridge_overlay_stats_reshape(streaming_controller_t *controller, void (*bin
  * "when switch one is clicked, can you make symbol white instead of gray?"): upstream
  * draws the two marks of its stats panel at half strength unless they are on, and only
  * the pin is ever on, while the stats are pinned. The switch is on now while the setting
- * is, and white as the pin is.
+ * is, and white as the pin is. ⓘ Since upstream's 1.7.0 the setting is one of three
+ * styles: the switch is on for the two small ones, the bar and the pill, and the Stats
+ * card says which.
  * ⭐ WITH NO RED BOX BEHIND IT IN THE BAR (rhoquinn8217, 2026-12-18: "the full button when
  * the stats are in compact mode is a red button like the pin button however it shouldn't
  * be. The pin button should be red"): in the bar upstream leaves the look of a button that
@@ -99,15 +157,17 @@ void bridge_overlay_stats_buttons(lv_obj_t *compact_btn, lv_obj_t *pin);
  * should cycle through 3 states, off, compact stats and full stats."): what a click on
  * upstream's Stats card does in place of its toggle of the pin, R1's and End's clicks
  * included. Off, then compact (the bar pinned over the game), then full (the full panel
- * pinned), then off. Compact and full are "Compact stats", the setting the panel's switch
+ * pinned), then off. Compact and full are upstream's setting, which the panel's switch
  * and Settings turn over too. The card says the state in words after its own: "Stats
- * off", "Stats compact", "Stats full".
+ * (off)", "Stats (compact)", "Stats (full)".
+ * ⭐ AND MICRO, FIRST AFTER OFF, since upstream's 1.7.0 gave the setting a third style, a
+ * small pill: off, micro, compact, full, off, and "Stats (micro)".
  * `bind` is upstream's stats_bind. Called by upstream's handler (one-line hook:
- * ctmbridge/NOTES.md, "The Stats card's three states"). */
+ * ctmbridge/NOTES.md, "The Stats card's states"). */
 void bridge_overlay_stats_cycle(streaming_controller_t *controller, void (*bind)(streaming_controller_t *controller));
 
-/* The Stats card's state, for the control port's `ui`: "off", "compact" or "full", and
- * "none" with no stream menu made. */
+/* The Stats card's state, for the control port's `ui`: "off", "micro", "compact" or
+ * "full", and "none" with no stream menu made. */
 const char *bridge_overlay_stats_card(void);
 
 /* ⭐ THE SHORTCUTS PAGE'S BACK BUTTON (rhoquinn8217, 2026-12-16: "shortcuts should have a back

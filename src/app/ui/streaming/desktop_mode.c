@@ -64,7 +64,9 @@ void desktop_mode_cursor_toggle(void) {
      * unplugged: the bar opened from the keyboard was quick, after L3 twice it froze.
      * And L3 took two such switches to open the bar. Off, the cursor still comes on
      * with the bar, the one switch; Ctrl+Alt+Shift+M switches it either way
-     * (input/tv_cursor.h). */
+     * (input/tv_cursor.h). ⓘ Paused for the controllers (Options tapped, the same
+     * header), it is on again as the bar opens (ui/streaming/cursor_align.c): the bar
+     * is for the cursor a controller moves. */
     if (tv_cursor_mode_on()) {
         desktop_note("the TV cursor's alignment bar (L3)");
         cursor_align_request();
@@ -132,7 +134,7 @@ void desktop_mode_handover_end(const char *why) {
     s_handover = false;
     set_mode(false, why);
     /* The cursor above stops following the controller now: it goes at once. */
-    touchpad_pointer_stream_hide();
+    touchpad_pointer_stream_hide("Desktop Mode handed over");
 }
 
 /* Is DS5-USBIP there to take the controllers: answering, and able to work with this
@@ -193,6 +195,9 @@ void desktop_mode_tick(app_t *app) {
         s_session = session;
         s_handover = false;
         s_start_waiting = false;
+        /* The TV cursor, paused for the controllers in the stream before, is on again:
+         * the pause is that stream's alone (input/tv_cursor.h). */
+        tv_cursor_pads_stream_changed();
         /* ⓘ What it was decided on, in the log: the host's running app as the host list
          * held it, this stream's app, and the stream before. */
         if (session != NULL) {

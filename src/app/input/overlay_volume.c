@@ -84,6 +84,17 @@ static jvalue_ref parse_reply(const char *reply, jdomparser_ref *parser) {
     return jdomparser_get_result(*parser);
 }
 
+/* ⓘ The result is let go of as well as its parser: pbnjson's jdomparser_get_result()
+ * hands out a reference of its own (upstream's 1.7.0 found the leak in its own files). */
+static void reply_free(jvalue_ref *root, jdomparser_ref *parser) {
+    if (*root != NULL) {
+        j_release(root);
+    }
+    if (*parser != NULL) {
+        jdomparser_release(parser);
+    }
+}
+
 /* A boolean member, or -1 when there is none. */
 static int bool_member(jvalue_ref object, const char *name) {
     if (!jis_object(object)) {
@@ -102,10 +113,9 @@ static bool call_ok(const char *uri, const char *payload, char **reply_out) {
     char *reply = NULL;
     const bool called = HLunaServiceCallSync(uri, payload, true, &reply);
     jdomparser_ref parser = NULL;
-    const bool ok = called && bool_member(parse_reply(reply, &parser), "returnValue") == 1;
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    jvalue_ref root = called ? parse_reply(reply, &parser) : NULL;
+    const bool ok = bool_member(root, "returnValue") == 1;
+    reply_free(&root, &parser);
     if (reply_out != NULL) {
         *reply_out = reply;
     } else {
@@ -158,9 +168,7 @@ static int tv_muted(void) {
             muted = bool_member(root, "muteStatus");
         }
     }
-    if (parser != NULL) {
-        jdomparser_release(&parser);
-    }
+    reply_free(&root, &parser);
     free(reply);
     return muted;
 }

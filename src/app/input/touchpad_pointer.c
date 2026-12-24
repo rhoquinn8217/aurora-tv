@@ -378,7 +378,7 @@ static bool stream_pointer_up(void) {
 
 /* A click in a stream is Aurora's: the cursor above up, on Aurora's button. */
 static bool stream_click_is_auroras(void) {
-    return !s_active && stream_pointer_up() && s_indev != NULL && tv_cursor_mode_on() && stream_on_auroras_button();
+    return !s_active && stream_pointer_up() && s_indev != NULL && tv_cursor_pads_on() && stream_on_auroras_button();
 }
 
 /* ⓘ A left click of a controller's that went to the PC while its point was on the stats
@@ -386,7 +386,7 @@ static bool stream_click_is_auroras(void) {
  * B4's three touchpad clicks on the stats panel on 2026-12-17 left no trace at all. Only
  * with the TV cursor on and once a controller has moved it: the point is the pointer's. */
 static void stream_click_note(const char *what) {
-    if (!tv_cursor_mode_on() || (s_warp_used_at == 0 && !s_stream_shown)) {
+    if (!tv_cursor_pads_on() || (s_warp_used_at == 0 && !s_stream_shown)) {
         return;
     }
     const bool on_button = stream_on_auroras_button();
@@ -658,11 +658,12 @@ void touchpad_pointer_tick(struct app_input_t *input, bool ui_has_input) {
             stream_press_update();
         }
         /* The stream's cursor (touchpad_pointer_stream_move) goes 4 seconds
-         * after its last movement, or as the TV cursor is switched off.
+         * after its last movement, or as the TV cursor is switched off, or
+         * paused for the controllers (input/tv_cursor.h).
          * ⭐ But not while it is on Aurora's button: a click there is Aurora's
          * only while the cursor shows (the header says why). */
         if (!ui_has_input && s_stream_shown &&
-            (!tv_cursor_mode_on() ||
+            (!tv_cursor_pads_on() ||
              ((Sint32) (SDL_GetTicks() - s_stream_used_at) >= HIDE_AFTER_MS && !stream_on_auroras_button()))) {
             s_stream_shown = false;
             show(false);
@@ -783,7 +784,9 @@ void touchpad_pointer_tick(struct app_input_t *input, bool ui_has_input) {
 /* The TV cursor moved by this many of the interface's pixels in a stream, and the
  * host told the point; `what` moved it, for the log. */
 static bool stream_move_by(stream_input_t *input, float dx_px, float dy_px, const char *what) {
-    if (!tv_cursor_mode_on() || s_indev == NULL || s_cursor == NULL || input == NULL || input->session == NULL) {
+    /* ⓘ On for the controllers: with the TV cursor off, or paused for them
+     * (input/tv_cursor.h), each caller sends the host the movement instead. */
+    if (!tv_cursor_pads_on() || s_indev == NULL || s_cursor == NULL || input == NULL || input->session == NULL) {
         return false;
     }
     const float screen_w = (float) lv_disp_get_hor_res(NULL);
@@ -840,11 +843,11 @@ bool touchpad_pointer_stream_stick(stream_input_t *input, float dx_px, float dy_
     return stream_move_by(input, dx_px, dy_px, "right stick");
 }
 
-void touchpad_pointer_stream_hide(void) {
+void touchpad_pointer_stream_hide(const char *why) {
     if (s_stream_shown) {
         s_stream_shown = false;
         show(false);
-        tp_log("stream: the cursor above goes at once, Desktop Mode handed over");
+        tp_log("stream: the cursor above goes at once, %s", why != NULL ? why : "?");
     }
     /* webOS's own pointer is no longer the controller's either: it goes by itself. */
     s_warp_used_at = 0;
@@ -1006,6 +1009,14 @@ void touchpad_pointer_stream_host_point(stream_input_t *input) {
     if (!due && abs(s_host_x - x) <= 2 && abs(s_host_y - y) <= 2) {
         return;   /* the last warp's report came, or this point went ahead of it */
     }
+    /* ⓘ Only a warp just sent has a report still on its way. Without this, a mouse left
+     * resting within 2 px of an older warp's point read as "no mouse moved since", and a
+     * click long after took the PC's pointer back to the last warp's point: unlikely from
+     * DS5-USBIP's clicks, which come with its movement, but a controller's own trigger or
+     * tap can come at any time. */
+    if (!due && (s_warp_at == 0 || (Sint32) (SDL_GetTicks() - s_warp_at) > TOLD_MAX_MS)) {
+        return;
+    }
     int mx = 0, my = 0;
     SDL_GetMouseState(&mx, &my);
     if (!due && !warp_was_ours(mx, my)) {
@@ -1022,6 +1033,12 @@ void touchpad_pointer_stream_host_point(stream_input_t *input) {
     s_told_at = SDL_GetTicks();
     tp_log("stream: a click's point told the host first, %d,%d: %s", x, y,
            due ? "its warp still to go" : "its warp's report still to come");
+}
+
+void touchpad_pointer_stream_click_point(void) {
+    if (s_app != NULL && s_app->session != NULL) {
+        touchpad_pointer_stream_host_point(session_get_input(s_app->session));
+    }
 }
 
 bool touchpad_pointer_echo_overtaken(int x, int y) {

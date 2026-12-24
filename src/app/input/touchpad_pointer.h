@@ -98,8 +98,10 @@ bool touchpad_pointer_stream_stick(stream_input_t *input, float dx_px, float dy_
  * ui/streaming/desktop_mode.h). From then DS5-USBIP moves Windows' own pointer, which
  * sits under it, and this cursor would stay behind for its 4 seconds. ⓘ webOS's own
  * pointer, when a mouse has moved it, goes by itself within 5 s: this app cannot
- * hide it. */
-void touchpad_pointer_stream_hide(void);
+ * hide it.
+ * ⭐ And as the TV cursor is paused for the controllers (2026-12-23, input/tv_cursor.h):
+ * from then their mouse moves the PC's own pointer too. `why` is for the log. */
+void touchpad_pointer_stream_hide(const char *why);
 
 /* ⭐ THE TOUCHPAD'S CLICK ON AURORA'S OWN BUTTON, IN A STREAM (rhoquinn8217,
  * 2026-11-10, at a User Account Control prompt: "the touchpad's cursor goes
@@ -155,12 +157,25 @@ bool touchpad_pointer_stream_host_press(bool *taken, bool left_button, bool down
  * 1050 px a second (at rest, on it). So right before a press or a release goes to the
  * host, `touchpad_pointer_stream_host_point` tells it the point the cursor is going to,
  * as the warp's own report will (stream/input/session_mouse.c), while a warp of ours has
- * the last word on where the pointer is: a mouse that moved since keeps its own point.
+ * the last word on where the pointer is: a mouse that moved since keeps its own point, and
+ * a warp older than a quarter of a second has no report left to run ahead of.
  * ⛔ And the reports of the warps before that point, still on their way, would take the
  * PC's pointer back while the button is held: `touchpad_pointer_echo_overtaken`, on
  * their path, is true for one of those, and it is not sent. A report of the click's own
  * point or a later one, a mouse's, or none for 250 ms, ends that. */
 void touchpad_pointer_stream_host_point(stream_input_t *input);
 bool touchpad_pointer_echo_overtaken(int x, int y);
+
+/* ⭐ AND A CONTROLLER'S OWN CLICK (rhoquinn8217, 2026-12-22, of this and the full queue:
+ * "Rolls those fixes in with the merge with 1.7.0"). A controller on the stream moves the
+ * same pointer (its touchpad, and its stick while Windows is locked or asks) and clicked
+ * the same way: the press or the release at once, the point a pass or more behind. So its
+ * touchpad pressed in, held, tapped and let go, a drag's end, and its triggers while the
+ * stick is the mouse all tell the host the point first, with the call above.
+ * `touchpad_pointer_stream_click_point` is that call for the stream that is running, for
+ * the places that have a click to send and no stream's input at hand. Nothing is sent
+ * where the call above sends nothing: no stream, relative mouse mode, a mouse's own point
+ * newer than the controller's, the host already told. */
+void touchpad_pointer_stream_click_point(void);
 
 #endif

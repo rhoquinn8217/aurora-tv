@@ -6,6 +6,7 @@
 #include "app.h"   /* the app, its settings and the mouse grab */
 #include "stream/session.h"   /* whether the stream has the input */
 #include "mouse_seen.h"   /* whether a mouse is bridged */
+#include "touchpad_pointer.h"   /* the cursor a controller moves, hidden or shown as its pause changes */
 
 
 #if defined(TARGET_WEBOS)
@@ -323,10 +324,12 @@ static char pointer_size(const char **said) {
         jschema_info_init(&schema, jschema_all(), NULL, NULL);
         jdomparser_ref parser = jdomparser_create(&schema, 0);
         if (parser && jdomparser_feed(parser, reply, (int) strlen(reply)) && jdomparser_end(parser)) {
-            jvalue_ref settings = jobject_get(jdomparser_get_result(parser), J_CSTR_TO_BUF("settings"));
+            /* ⓘ The result is a reference of our own (pbnjson), let go of below. */
+            jvalue_ref root = jdomparser_get_result(parser);
+            jvalue_ref settings = jobject_get(root, J_CSTR_TO_BUF("settings"));
             jvalue_ref value = jis_object(settings) ? jobject_get(settings, J_CSTR_TO_BUF("pointerSize")) : NULL;
             if (value != NULL && jis_string(value)) {
-                raw_buffer buf = jstring_get(value);
+                raw_buffer buf = jstring_get_fast(value);   /* the value's own text: jstring_get() makes a copy to free */
                 if (buf.m_len == 5 && strncmp(buf.m_str, "small", 5) == 0) {
                     size = 'S';
                     *said = "small";
@@ -340,6 +343,7 @@ static char pointer_size(const char **said) {
                     *said = "a size this app does not know";
                 }
             }
+            j_release(&root);
         }
         if (parser) {
             jdomparser_release(&parser);
@@ -722,6 +726,8 @@ bool tv_cursor_toggle_look(void) {
 
 void tv_cursor_describe(char *out, size_t len) {
     const char *mode = tv_cursor_mode_on() ? "on" : (tv_cursor_mode_switchable() ? "off" : "off(hardware-mouse)");
+    /* For the controllers (tv_cursor_pads_on): "paused" while Options has it off for them. */
+    const char *pads = tv_cursor_pads_paused() ? "paused" : (tv_cursor_mode_on() ? "on" : "off");
     const bool regular = s_look == LOOK_REGULAR;
     int saved_x = 0, saved_y = 0;
     if (app_configuration != NULL) {
@@ -729,16 +735,16 @@ void tv_cursor_describe(char *out, size_t len) {
         saved_y = regular ? app_configuration->bridge.tv_cursor_regular_y : app_configuration->bridge.tv_cursor_y;
     }
     if (!s_ready || s_image == NULL) {
-        snprintf(out, len, "tv_cursor=%s, webOS's own pointer (Aurora's could not be made: see logs/tv-cursor.log)",
-                 mode);
+        snprintf(out, len, "tv_cursor=%s pads=%s, webOS's own pointer (Aurora's could not be made: see logs/tv-cursor.log)",
+                 mode, pads);
         return;
     }
     const char *look = !regular ? "sharp"
                                 : (s_regular_size == 'S' ? "regular(small)"
                                                          : (s_regular_size == 'L' ? "regular(large)" : "regular(medium)"));
     snprintf(out, len,
-             "tv_cursor=%s look=%s shift=%d,%d saved=%d,%d thin=%d hot=%d,%d image=%dx%d scale=%.2f reapplied=%d",
-             mode, look, s_shift[s_look].x, s_shift[s_look].y, saved_x, saved_y, s_thin, s_hot_x, s_hot_y,
+             "tv_cursor=%s pads=%s look=%s shift=%d,%d saved=%d,%d thin=%d hot=%d,%d image=%dx%d scale=%.2f reapplied=%d",
+             mode, pads, look, s_shift[s_look].x, s_shift[s_look].y, saved_x, saved_y, s_thin, s_hot_x, s_hot_y,
              s_image->w, s_image->h, s_scale, s_reapplied);
 }
 
@@ -813,7 +819,8 @@ bool tv_cursor_toggle_look(void) {
 #endif
 
 void tv_cursor_describe(char *out, size_t len) {
-    snprintf(out, len, "tv_cursor=%s, not on webOS", tv_cursor_mode_on() ? "on" : "off");
+    snprintf(out, len, "tv_cursor=%s pads=%s, not on webOS", tv_cursor_mode_on() ? "on" : "off",
+             tv_cursor_pads_paused() ? "paused" : (tv_cursor_mode_on() ? "on" : "off"));
 }
 
 #endif
@@ -864,4 +871,55 @@ bool tv_cursor_set_mode(bool on) {
 
 bool tv_cursor_toggle_mode(void) {
     return tv_cursor_set_mode(!tv_cursor_mode_on());
+}
+
+/* ⭐ THE PAUSE FOR THE CONTROLLERS. The header says what it is, and why it is not the
+ * switch above: nothing here reaches app_set_mouse_grab or SDL's mouse. */
+static bool s_pads_paused = false;
+
+bool tv_cursor_pads_on(void) {
+    return tv_cursor_mode_on() && !s_pads_paused;
+}
+
+bool tv_cursor_pads_paused(void) {
+    return tv_cursor_mode_on() && s_pads_paused;
+}
+
+bool tv_cursor_pads_set(bool on, const char *how) {
+    if (how == NULL) {
+        how = "?";
+    }
+    if (!tv_cursor_mode_on()) {
+        tv_cursor_log("TV cursor for the controllers: nothing to switch (%s), the TV cursor itself is off", how);
+        return false;
+    }
+    if (s_pads_paused == !on) {
+        return true;
+    }
+    s_pads_paused = !on;
+    if (!on) {
+        /* What a controller left showing goes at once: the cursor Aurora draws now, and
+         * webOS's own pointer by itself within its 5 seconds. */
+        touchpad_pointer_stream_hide("the TV cursor is paused for the controllers");
+    } else if (global != NULL && global->session != NULL && session_accepting_input(global->session)) {
+        /* Back where it was last, and the host goes there: the sign that it is on.
+         * ⓘ Only while the stream has the input: from the menu it shows at the next
+         * movement, once the menu has closed. */
+        touchpad_pointer_stream_move(session_get_input(global->session), 0, 0);
+    }
+    tv_cursor_log("TV cursor %s for the controllers (%s): %s", on ? "on again" : "paused", how,
+                  on ? "their mouse moves it, and the host is told where it is"
+                     : "their mouse moves the PC's own pointer, until this stream ends");
+    return true;
+}
+
+bool tv_cursor_pads_toggle(const char *how) {
+    return tv_cursor_pads_set(s_pads_paused, how);
+}
+
+void tv_cursor_pads_stream_changed(void) {
+    if (s_pads_paused) {
+        s_pads_paused = false;
+        tv_cursor_log("TV cursor on again for the controllers: a stream started, resumed or ended");
+    }
 }

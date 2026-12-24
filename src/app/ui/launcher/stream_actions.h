@@ -18,6 +18,11 @@
  * shows every entry, greyed when it cannot be used, with Resume and Terminate
  * on the TV that started the app done as Aurora's own resume and quit.
  *
+ * ⭐ Since 2026-12-23 (their words: "move the virtual desktop tile into the
+ * streaming menu") the host's Virtual Display app, whose picture reads VIRTUAL
+ * DESKTOP, is an entry of the menu as well, and its tile leaves the grid:
+ * stream_actions.c, THE VIRTUAL DISPLAY. The host's Desktop stays a tile.
+ *
  * Terminate asks first, warning that everyone streaming is kicked off, and
  * then sends what Vibepollo asks of a TV that did not start the app: the
  * launch twice, the second confirming the first.
@@ -39,7 +44,8 @@ void stream_actions_button(launcher_fragment_t *launcher, lv_obj_t *topbar);
  * has just loaded, before the grid shows it, and puts the list in its order:
  * this TV's Remote Monitor or Remote Input tile while it is one, the running
  * app, Desktop, the starred, the rest. Launchers (Steam, Playnite ...) are
- * starred once, by themselves. */
+ * starred once, by themselves. The host's Virtual Display is taken out too,
+ * for the menu, unless it is what runs or the host lists no other app. */
 void stream_actions_take(const uuidstr_t *host, apploader_list_t *apps);
 
 /* The running app's tile id: what the host reported, or, when it says nothing

@@ -52,12 +52,14 @@ void vmouse_set_trigger(session_input_vmouse_t *vmouse, char l, char r) {
     if (vmouse->state.l != ldown) {
         /* This fork: with the TV cursor on Aurora's own button, the left press and its release are Aurora's; see input/touchpad_pointer.h. */
         if (!touchpad_pointer_stream_press(&s_left_auroras, true, ldown)) {
+            touchpad_pointer_stream_click_point();   /* This fork: the host is told where the cursor is first, the stick having moved the TV cursor. */
             LiSendMouseButtonEvent(ldown ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
         }
     }
     if (vmouse->state.r != rdown) {
         /* This fork: and a right press there, and its release, are nobody's; see input/touchpad_pointer.h. */
         if (!touchpad_pointer_stream_press(&s_right_auroras, false, rdown)) {
+            touchpad_pointer_stream_click_point();   /* This fork: the host is told where the cursor is first, the stick having moved the TV cursor. */
             LiSendMouseButtonEvent(rdown ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
         }
     }

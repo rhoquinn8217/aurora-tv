@@ -25,6 +25,7 @@
 #include "ss4s.h"
 #include "stream/session_events.h"
 #include "ui/fatal_error.h"
+#include "ui/common/button_hint.h"
 #include "app_error.h"
 #include "app_session.h"
 #include "stream/embed_wrapper.h"
@@ -40,6 +41,8 @@
 PCONFIGURATION app_configuration = NULL;
 
 static void quit_confirm_cb(lv_event_t *e);
+
+static void sync_button_hints(app_t *app);
 
 static void libs_init(app_t *app, int argc, char *argv[]);
 
@@ -328,12 +331,14 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
             if (app->ui.input.key.indev != NULL) {
                 lv_sdl_key_input_release_gamepad(app->ui.input.key.indev);
             }
+            sync_button_hints(app);
             return 0;
         }
         case SDL_JOYDEVICEADDED:
         case SDL_CONTROLLERDEVICEADDED:
         case SDL_CONTROLLERDEVICEREMAPPED: {
             app_input_handle_event(&app->input, event);
+            sync_button_hints(app);
             if (app->session != NULL) {
                 session_handle_input_event(app->session, event);
                 return 0;
@@ -359,6 +364,10 @@ static int app_event_filter(void *userdata, SDL_Event *event) {
                 if (updated && !app->ui.input.text_input_active && app->session != NULL) {
                     session_screen_keyboard_closed(app->session);
                 }
+            }
+            if (event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_CONTROLLERAXISMOTION) {
+                app_input_track_gamepad_use(&app->input, event);
+                sync_button_hints(app);
             }
             if (!app_ui_is_opened(&app->ui) && app->session != NULL) {
                 session_handle_input_event(app->session, event);
@@ -389,6 +398,7 @@ void app_process_events(app_t *app) {
     loop_watch_mark("SDL_PumpEvents");   /* This fork: input/loop_watch.h. */
     bridge_app_filter_events(app_event_filter, app);   /* This fork: SDL's walk of its queue, and a change of the mouse's mode held until it ends. Why: ctmbridge/NOTES.md, "The mouse mode's flush". */
     loop_watch_mark("SDL's event walk (the stream's input)");   /* This fork: input/loop_watch.h. */
+    app_input_gamepad_tick(&app->input);
     bridge_app_events(app);
     if (app->session != NULL) {
         session_update_touchpad_tap_hold(app->session);
@@ -475,4 +485,14 @@ static void quit_confirm_cb(lv_event_t *e) {
     } else {
         lv_msgbox_close_async(mbox);
     }
+}
+
+/** Redraws the button icons when the controller in use has others. Not over a running game: two
+ *  players on different pads would redraw the UI on every press, and the menus draw themselves
+ *  with the current icons when they open. */
+static void sync_button_hints(app_t *app) {
+    if (!app_ui_is_opened(&app->ui) || (app->session != NULL && !ui_should_block_input())) {
+        return;
+    }
+    button_hint_sync();
 }

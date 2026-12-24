@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 
+#include "app_settings.h"   /* STATS_STYLE_DETAILED, upstream's "Statistics style" */
 #include "util/font.h"   /* app_fonts_t, which the theme's header names */
 #include "lvgl/font/material_icons_regular_symbols.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -16,6 +17,7 @@
 #include "ui/streaming/desktop_mode.h"
 #include "ui/streaming/streaming.controller.h"
 #include "util/i18n.h"
+#include "util/log_overlay.h"   /* upstream's log panel and its close button */
 #if defined(TARGET_WEBOS)
 #include "input/auto_bridge.h"
 #include "input/ctm_bridge_gesture.h"
@@ -68,10 +70,20 @@
  * the top right. Since then they are at the top left, pinned over the stream: the
  * sign-in and User Account Control lists go beside the panel, this far from it, or under
  * it when it is the bar across the top (list_place).
- * ⭐ AND DESKTOP MODE'S AT THE TOP RIGHT since 2026-12-18 (rhoquinn8217: "Lets move the
+ * ⭐ AND DESKTOP MODE'S AT THE TOP RIGHT from 2026-12-18 (rhoquinn8217: "Lets move the
  * Desktop Mode Key over the stream to the right side if gui now has the stats on the
- * left side"), as far from the screen's right edge as the others are from its left, and
- * under the bar, this far, where the bar reaches it.
+ * left side"), as far from the screen's right edge as the others are from its left.
+ * ⭐ WHEREVER THE PANEL IS since upstream's 1.7.0, which lets it stand in six places and
+ * be a small pill: a list moves only where the panel reaches it (list_place).
+ * ⭐ DESKTOP MODE'S AT THE LEFT AGAIN, AND RIGHT ONLY OPPOSITE THE FULL PANEL, since
+ * 2026-12-23: with six places the stats are no longer "on the left side", and
+ * rhoquinn8217 set the rule anew: "Desktop Modes Legend should Default to the Left.  It
+ * should be on the left in Micro, and compact mode.  When Full Mode is up, the legend
+ * goes to the opposite side if it is opened but if stats are closed, it goes to the
+ * left." So it is at the top left with no stats, with the pill and with the bar (under
+ * either where they meet, as the other lists are), and at the top right while the full
+ * panel is up on the left. A full panel on the right has it at the left already; one in
+ * the middle has no opposite side, and the list stays at the left.
  * ⓘ No list is up while the menu is open (lock_numpad_tick), so none keeps off it. From
  * 2026-12-15 until 2026-12-18 Desktop Mode's stood in the menu beside the stats, and
  * moved left to keep off the menu's cards (ctmbridge/NOTES.md, "The menu's width"). */
@@ -557,6 +569,12 @@ static lv_obj_t *list_create(pad_family_t family, lock_keys_mode_t mode) {
         pieces_row_create(panel, family, choice, 2);
     }
     legend_toggle_row_create(panel, family);
+    /* ⭐ OPTIONS TAPPED SWITCHES THE TV CURSOR FOR THE CONTROLLERS (rhoquinn8217, 2026-12-23:
+     * "Add this to the Desktop Mode too. Tapping options toggles the TV cursor and holding
+     * options stops the rebinds."; input/tv_cursor.h, stream/input/lock_keys.c). Its row
+     * right above the hold's, made and worded as that one is, in all three lists and not
+     * the numpad's: with the numpad open a tap switches nothing. */
+    mark_row_create(panel, PAD_MARK_MENU, family, locstr("- tap to toggle TV cursor"));
     options_row_create(panel, family);
     /* ⭐ THE LIST AS WIDE AS ITS WIDEST LINE, THE HEADING WITH CLOSE AMONG THEM
      * (rhoquinn8217, 2026-11-10, at build 669, where Close sat over the heading's last
@@ -703,30 +721,55 @@ static bool after_sign_in(void) {
 #endif
 }
 
-/* Where the list goes: the corner, or clear of upstream's stats panel while that is
- * shown (NUMPAD_STATS_GAP). Desktop Mode's at the right, the other two at the left. */
+/* Where the list goes: the top left, or clear of upstream's stats panel where that panel
+ * would be over it (NUMPAD_STATS_GAP). Desktop Mode's alone changes sides: it stands at
+ * the top right while the full panel is up on the left, opposite it, and comes back as
+ * the panel goes or becomes the pill or the bar (the rule and its words: NUMPAD_STATS_GAP).
+ * ⓘ "On the left" is the panel's middle in the left two fifths of the screen: every left
+ * place upstream has is well inside that, and a panel in the middle is not.
+ * ⓘ ONLY WHERE THE TWO MEET, since upstream's 1.7.0. Until then the panel was at the top
+ * left or a bar across the top, and a list at the left always moved. 1.7.0 puts the
+ * panel in any of six places ("Statistics position") and adds a small pill ("Statistics
+ * style"), so a list moves only when the panel reaches it:
+ *   - the bar: under one across the top, as before; one across the bottom that a long
+ *     list reaches is left under the list's foot, there being nowhere to go;
+ *   - the full panel: beside it, toward the middle of the screen, as a list at the left
+ *     always went, and under it only where there is no room beside;
+ *   - the pill: under it, and beside it only where the list does not fit under. */
 static void list_place(lock_keys_mode_t mode, lv_coord_t *x, lv_coord_t *y) {
-    *x = NUMPAD_MARGIN_X;
-    *y = NUMPAD_MARGIN_Y;
-    lv_area_t stats;
+    const lv_coord_t hor = lv_disp_get_hor_res(NULL);
+    const lv_coord_t ver = lv_disp_get_ver_res(NULL);
+    /* Its rows are laid out by now or are here, so its size is known. */
+    lv_obj_update_layout(s_up);
+    const lv_coord_t width = lv_obj_get_width(s_up);
+    const lv_coord_t height = lv_obj_get_height(s_up);
+    lv_area_t stats = {0, 0, 0, 0};
     const bool stats_up = bridge_overlay_stats_area(&stats);
-    if (mode == LOCK_KEYS_DESKTOP) {
-        /* Its rows are laid out by now or are here, so its width is known. */
-        lv_obj_update_layout(s_up);
-        const lv_coord_t width = lv_obj_get_width(s_up);
-        *x = (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, lv_disp_get_hor_res(NULL) - NUMPAD_MARGIN_X - width);
-        if (stats_up && stats.x2 >= *x && stats.x1 < *x + width) {
-            *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
-        }
-        return;
-    }
+    const bool panel = stats_up && bridge_overlay_stats_built() == STATS_STYLE_DETAILED;
+    const bool right = mode == LOCK_KEYS_DESKTOP && panel && (stats.x1 + stats.x2) / 2 < hor * 2 / 5;
+    *x = right ? (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, hor - NUMPAD_MARGIN_X - width) : NUMPAD_MARGIN_X;
+    *y = NUMPAD_MARGIN_Y;
     if (!stats_up) {
         return;
     }
-    if (lv_area_get_width(&stats) > lv_disp_get_hor_res(NULL) / 2) {
-        *y = LV_MAX(*y, (lv_coord_t) (stats.y2 + 1 + NUMPAD_STATS_GAP));
+    if (stats.x2 < *x || stats.x1 >= *x + width || stats.y2 < *y || stats.y1 >= *y + height) {
+        return;
+    }
+    const lv_coord_t under = (lv_coord_t) LV_MAX(*y, stats.y2 + 1 + NUMPAD_STATS_GAP);
+    if (lv_area_get_width(&stats) > hor / 2) {
+        if (stats.y1 < ver / 2) {
+            *y = under;
+        }
+        return;
+    }
+    const lv_coord_t beside = right ? (lv_coord_t) (stats.x1 - NUMPAD_STATS_GAP - width)
+                                    : (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP);
+    const bool fits_beside = right ? beside >= NUMPAD_MARGIN_X : beside + width <= hor - NUMPAD_MARGIN_X;
+    const bool fits_under = under + height <= ver - NUMPAD_MARGIN_Y;
+    if (fits_under && !(panel && fits_beside)) {
+        *y = under;
     } else {
-        *x = LV_MAX(*x, (lv_coord_t) (stats.x2 + 1 + NUMPAD_STATS_GAP));
+        *x = (lv_coord_t) LV_MAX(NUMPAD_MARGIN_X, LV_MIN(hor - NUMPAD_MARGIN_X - width, beside));
     }
 }
 
@@ -846,7 +889,11 @@ bool lock_numpad_hide_up(void) {
  * ⭐ And the compact switch upstream v1.4.0 put beside the pin (rhoquinn8217, 2026-12-17:
  * "DualSense touchpad as mouse using the the TV cursor does not click the stat
  * full/compact and pin buttons like the mouse does"): not in this list, a touchpad's click
- * there went to the PC alone and a mouse's to both. */
+ * there went to the PC alone and a mouse's to both.
+ * ⭐ And the close button of the log panel upstream's 1.7.0 shows over the stream
+ * (util/log_overlay.h), by the same rule: measured on the C1 (2026-12-23), a mouse's
+ * click on it closed the log and clicked the PC behind it. Only while the log is up:
+ * off, its panel is hidden, not gone. */
 static const char *button_at(lv_coord_t x, lv_coord_t y) {
     const struct {
         lv_obj_t *obj;
@@ -856,7 +903,8 @@ static const char *button_at(lv_coord_t x, lv_coord_t y) {
                 {s_tog_touch, "the Touchpad choice"},
                 {s_tog_stick, "the Stick choice"},
                 {streaming_stats_pin_shown(), "the stats' pin"},
-                {streaming_stats_compact_shown(), "the stats' compact switch"}};
+                {streaming_stats_compact_shown(), "the stats' compact switch"},
+                {log_overlay_is_enabled() ? log_overlay_get_close_btn() : NULL, "the log's close"}};
     for (int i = 0; i < (int) (sizeof asks / sizeof asks[0]); ++i) {
         if (asks[i].obj == NULL) {
             continue;
