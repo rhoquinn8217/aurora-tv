@@ -21,6 +21,7 @@
 #include "ctm_panel.h"
 #include "bridge_prompt.h"
 #include "desktop_mode.h"
+#include "input/tv_cursor.h"
 #include "ui/common/bt_panel.h"
 #include "ui/common/button_hint.h"
 #include "ui/common/menu_page.h"
@@ -82,6 +83,7 @@ static void toggle_desktop_mode(lv_event_t *event);
 static void desktop_look(void);
 static void stats_look(void);
 static void usb_bridge_look(void);
+static void cursor_hint_look(void);
 
 /* ⭐ DS5-USBIP IS FADED WHILE NOTHING IS BRIDGED, AND STILL SELECTABLE
  * (rhoquinn8217, 2026-10-02). Faded, as the USB Bridge panel greys a button it
@@ -119,11 +121,12 @@ static void ds5usbip_tick(lv_timer_t *timer) {
     if (ready >= 0) {
         ds5usbip_look(ready == 0);
     }
-    /* And Desktop Mode's check, the Stats card's state and the USB Bridge card's, on the
-     * same timer (below). */
+    /* And Desktop Mode's check, the Stats card's state, the USB Bridge card's and the
+     * key's TV cursor entry, on the same timer (below). */
     desktop_look();
     stats_look();
     usb_bridge_look();
+    cursor_hint_look();
 }
 
 /* ⭐ A CHECK ON DESKTOP MODE WHILE IT IS ON (rhoquinn8217, 2026-11-11: "replace the full
@@ -421,6 +424,119 @@ static void usb_bridge_look(void) {
     lv_label_set_text(s_usb_label, wanted);
 }
 
+/* ⭐ THE KEY'S THIRD ENTRY: OPTIONS SWITCHES THE TV CURSOR FOR THE CONTROLLERS
+ * (rhoquinn8217, 2026-12-23: "I have the mouse default to use the TV cursor. I want a
+ * quick way to toggle it on or off. I was thinking about another button in the menu but
+ * it's full."; and of the places offered, a third entry in the key at the bottom of the
+ * menu: "A but use the options button instead."). input/tv_cursor.h says what is
+ * switched: the controllers' use of the TV cursor, for this stream, and never the TV's
+ * own switch.
+ * Options' mark as this fork's lists draw it (Desktop Mode's list has the same button
+ * for the same switch), then "TV cursor": green while it is on, dim while it is paused,
+ * and dim too while the TV cursor itself is off and there is nothing to switch. A click
+ * does what Options does, as a click on the key's other entries does what they say.
+ * ⓘ SHORT, AND THE KEY'S ENTRIES CLOSER TOGETHER, BECAUSE THAT LINE IS FULL AS WELL. On
+ * a 16:9 screen the menu's line is 326 units and upstream's two entries leave about 90 of
+ * them beside a pad's caps and 56 beside a keyboard's (measured on the C1). "TV cursor
+ * (on)" with upstream's own cap for the button, a pill sized for the word "Options", is
+ * about 170, and the menu has no height for a second line (card_height). So the state is
+ * the colour, the mark is this fork's small one, and the entries stand 10 units apart
+ * where upstream has 18.
+ * ⓘ No mark while the key shows a keyboard's keys: a keyboard has no key for it, and
+ * the line is fuller still there. The entry stays, to say the state and to be clicked.
+ * ⓘ Read off the switch on the cards' timer, so every way it changes shows (Options in
+ * Desktop Mode, the alignment bar, the control port), and at once after a press here. */
+#define CURSOR_HINT_ON lv_color_hex(0x4ADE80)  /* the cards' green, "(online)" */
+#define CURSOR_HINT_OFF lv_color_hex(0x6B7280) /* dimmer than the key's own words */
+#define CURSOR_HINT_GAP LV_DPX(10)
+
+static lv_obj_t *s_cursor_hint = NULL;
+static lv_obj_t *s_cursor_mark = NULL;
+static lv_obj_t *s_cursor_words = NULL;
+/* The colour of the key's own words, read off upstream's first entry. */
+static lv_color_t s_cursor_plain;
+/* What the entry was last drawn as: the set its mark is in (-1 for none, -2 before the
+ * first look), and lit or dim. */
+static int s_cursor_set = -2;
+static int s_cursor_lit = -1;
+/* Options down in the menu, alone: whose, and since when (0 for not). */
+static SDL_JoystickID s_cursor_tap_pad = -1;
+static uint32_t s_cursor_tap_since = 0;
+
+/* ⓘ NEVER A LINE MORE. Upstream's key wraps, for longer words in another language, and
+ * the menu has no height for the line that would add. An entry that does not fit beside
+ * upstream's two loses its words, and where its mark alone does not fit either, or it
+ * has none, the entry goes: Options still switches. Measured, the line's height with
+ * the entry out of it and then in it, whenever the caps beside it change. */
+static void cursor_hint_fit(void) {
+    lv_obj_t *bar = lv_obj_get_parent(s_cursor_hint);
+    lv_obj_add_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(bar);
+    const lv_coord_t without = lv_obj_get_height(bar);
+    lv_obj_clear_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_cursor_words, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(bar);
+    if (lv_obj_get_height(bar) <= without) {
+        return;
+    }
+    if (s_cursor_mark != NULL) {
+        lv_obj_add_flag(s_cursor_words, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(bar);
+        if (lv_obj_get_height(bar) <= without) {
+            return;
+        }
+    }
+    lv_obj_add_flag(s_cursor_hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void cursor_hint_look(void) {
+    if (s_cursor_hint == NULL || s_cursor_words == NULL) {
+        return;
+    }
+    const int lit = tv_cursor_pads_on() ? 1 : 0;
+    const int set = pad_hint_keyboard_look() ? -1 : (int) pad_hint_family();
+    if (set == s_cursor_set && lit == s_cursor_lit) {
+        return;
+    }
+    /* The mark is made in one set and one colour: made again when either changes. */
+    if (s_cursor_mark != NULL) {
+        lv_obj_del(s_cursor_mark);
+        s_cursor_mark = NULL;
+    }
+    if (set >= 0) {
+        s_cursor_mark = pad_mark_create(s_cursor_hint, PAD_MARK_MENU, (pad_family_t) set, check_size(s_cursor_hint),
+                                        lit ? s_cursor_plain : CURSOR_HINT_OFF);
+        lv_obj_move_to_index(s_cursor_mark, 0);
+    }
+    lv_obj_set_style_text_color(s_cursor_words, lit ? CURSOR_HINT_ON : CURSOR_HINT_OFF, 0);
+    const bool caps_changed = set != s_cursor_set;
+    s_cursor_set = set;
+    s_cursor_lit = lit;
+    if (caps_changed) {
+        cursor_hint_fit();
+    }
+}
+
+static void cursor_hint_toggle(const char *how) {
+    tv_cursor_pads_toggle(how);
+    cursor_hint_look();
+}
+
+static void cursor_hint_clicked(lv_event_t *event) {
+    (void) event;
+    cursor_hint_toggle("its entry in the menu's key clicked");
+}
+
+static void cursor_hint_deleted(lv_event_t *event) {
+    /* ⓘ Only the entry these name: a screen made before the last one went may go after. */
+    if (lv_event_get_target(event) != s_cursor_hint) {
+        return;
+    }
+    s_cursor_hint = NULL;
+    s_cursor_mark = NULL;
+    s_cursor_words = NULL;
+}
+
 /* Everything kept about a streaming screen goes with it, the timer first, or it would
  * fire at freed cards. ⓘ On the DS5-USBIP card's own delete: the four go together. */
 static void cards_deleted(lv_event_t *event) {
@@ -431,6 +547,7 @@ static void cards_deleted(lv_event_t *event) {
         lv_timer_del(s_ds5usbip_timer);
         s_ds5usbip_timer = NULL;
     }
+    /* ⓘ The key's entry clears its own three as it goes (cursor_hint_deleted). */
     s_ds5usbip = NULL;
     s_ds5usbip_greyed = -1;
     s_desktop = NULL;
@@ -789,6 +906,97 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
     /* Last: the focus upstream's Keyboard card took as the first made goes to Desktop
      * Mode, the first shown. */
     lv_group_focus_obj(desktop);
+}
+
+void bridge_overlay_hints_create(streaming_controller_t *controller, lv_obj_t *hints) {
+    if (controller == NULL || controller != s_controller || hints == NULL) {
+        return;
+    }
+    lv_obj_t *first = lv_obj_get_child(hints, 0);
+    lv_obj_t *first_words = first != NULL ? lv_obj_get_child(first, -1) : NULL;
+    s_cursor_plain = first_words != NULL ? lv_obj_get_style_text_color(first_words, LV_PART_MAIN)
+                                         : lv_color_hex(0xC8CCD4);
+
+    /* An entry as upstream makes its own (button_hint_bar_add): a row, the mark and then
+     * the words. A pointer's alone, as those are (ui/common/pad_hint.c): in no focus
+     * group, and a click takes no focus. */
+    lv_obj_t *item = lv_obj_create(hints);
+    lv_obj_remove_style_all(item);
+    lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(item, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(item, LV_DPX(6), 0);
+    lv_obj_set_style_opa(item, LV_OPA_60, LV_STATE_PRESSED);
+    lv_obj_t *words = lv_label_create(item);
+    lv_obj_clear_flag(words, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_text_font(words, lv_theme_get_font_small(hints), 0);
+    lv_label_set_text(words, locstr("TV cursor"));
+    lv_obj_add_event_cb(item, cursor_hint_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(item, cursor_hint_deleted, LV_EVENT_DELETE, NULL);
+    /* Three entries on the key's one line: closer together (the note at cursor_hint_look). */
+    lv_obj_set_style_pad_column(hints, CURSOR_HINT_GAP, 0);
+
+    /* ⓘ Its mark, its colour and whether it fits come with the cards' timer's first pass
+     * (cursor_hint_look), a quarter of a second on and long before the menu is opened:
+     * the line is measured once the whole screen is made. */
+    s_cursor_hint = item;
+    s_cursor_words = words;
+    s_cursor_mark = NULL;
+    s_cursor_set = -2;
+    s_cursor_lit = -1;
+    s_cursor_tap_since = 0;
+}
+
+/* Does the menu's own page have the buttons: the menu up, not on upstream's Shortcuts or
+ * quick Settings pages, and not under a page, a window or a keyboard opened over the
+ * menu, each of which has the buttons in a group of its own. */
+static bool menu_page_has_buttons(void) {
+    if (s_controller == NULL || s_cursor_hint == NULL || s_controller->global == NULL || !streaming_overlay_shown()) {
+        return false;
+    }
+    return !is_shown(s_controller->page_shortcuts) && !is_shown(s_controller->page_quick) &&
+           app_input_get_group(&s_controller->global->ui.input) == s_controller->group;
+}
+
+/* Is another of that controller's buttons down, as SDL has them now. */
+static bool pad_holds_another(SDL_JoystickID which) {
+    SDL_GameController *pad = SDL_GameControllerFromInstanceID(which);
+    if (pad == NULL) {
+        return false;
+    }
+    for (int button = 0; button < SDL_CONTROLLER_BUTTON_MAX; button++) {
+        if (button != SDL_CONTROLLER_BUTTON_START &&
+            SDL_GameControllerGetButton(pad, (SDL_GameControllerButton) button)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void bridge_overlay_pad_start(const SDL_Event *event) {
+    if (event == NULL || (event->type != SDL_CONTROLLERBUTTONDOWN && event->type != SDL_CONTROLLERBUTTONUP) ||
+        event->cbutton.button != SDL_CONTROLLER_BUTTON_START) {
+        return;
+    }
+    /* ⭐ A TAP, as over the stream (stream/input/lock_keys.c): down with nothing else
+     * held, and up again in time with nothing else held. So the chord that opens the
+     * menu, pressed again with the menu up, switches nothing, and neither does Options
+     * held, which over the stream stops the rebinds. */
+    const uint32_t since = s_cursor_tap_pad == event->cbutton.which ? s_cursor_tap_since : 0;
+    s_cursor_tap_since = 0;
+    if (!menu_page_has_buttons() || pad_holds_another(event->cbutton.which)) {
+        return;
+    }
+    if (event->type == SDL_CONTROLLERBUTTONDOWN) {
+        s_cursor_tap_pad = event->cbutton.which;
+        s_cursor_tap_since = SDL_GetTicks() | 1u;
+        return;
+    }
+    if (since != 0 && (Sint32) (SDL_GetTicks() - since) < TV_CURSOR_PADS_TAP_MS) {
+        cursor_hint_toggle("Options tapped in the menu");
+    }
 }
 
 void bridge_overlay_rows_create(streaming_controller_t *controller) {

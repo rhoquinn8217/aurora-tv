@@ -44,6 +44,8 @@
 
 #include <stdbool.h>
 
+#include <SDL.h>
+
 #include "lvgl.h"
 
 #include "streaming.controller.h"
@@ -64,6 +66,26 @@ void bridge_overlay_cards_create(streaming_controller_t *controller, lv_obj_t *c
  * Called by upstream's view once both rows are made (one-line hook: ctmbridge/NOTES.md,
  * "The menu's two rows on a short screen"). */
 void bridge_overlay_rows_create(streaming_controller_t *controller);
+
+/* ⭐ THE KEY'S THIRD ENTRY, AND OPTIONS IN THE MENU: THE TV CURSOR FOR THE CONTROLLERS
+ * (rhoquinn8217, 2026-12-23, asking for "a quick way to toggle it on or off" with the
+ * menu full of buttons, and of a third entry in the key at the bottom of the menu: "A
+ * but use the options button instead."). input/tv_cursor.h says what is switched, and
+ * that it is not the TV's own switch.
+ *   - _hints_create(): after upstream's two entries in `hints`, the main page's key:
+ *     Options' mark and "TV cursor", green while it is on for the controllers and dim
+ *     while it is not. A click on it switches it. Called by upstream's view once its
+ *     two entries are made.
+ *   - _pad_start(): a controller's Options (Menu on an Xbox pad) tapped while the
+ *     menu's own page has the buttons switches it too: down with nothing else held and
+ *     up again within TV_CURSOR_PADS_TAP_MS, as over the stream. Upstream's menu has
+ *     no use for that button, so its key reader hands every button it does not know
+ *     here, and nothing is taken from it. A bridged controller's reaches the menu as
+ *     any other's.
+ * One line each in upstream's files (ctmbridge/NOTES.md, "The menu's TV cursor entry"). */
+void bridge_overlay_hints_create(streaming_controller_t *controller, lv_obj_t *hints);
+
+void bridge_overlay_pad_start(const SDL_Event *event);
 
 /* By how many pixels the menu's main page is taller than its screen: 0 when all of it
  * fits, and -1 with no stream menu made. For the control port's `ui` (menu_over=), so

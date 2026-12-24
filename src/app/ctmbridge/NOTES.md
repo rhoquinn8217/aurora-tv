@@ -1267,3 +1267,48 @@ longer is.
 Taking upstream's line back compiles, and the boxes are back.
 
 **Merge guard:** "upstream's rows are made in no focus group".
+
+## The menu's TV cursor entry
+
+**Where:** `src/app/ui/streaming/streaming.view.c`, `streaming_scene_create()`, the line
+after the main page's two hints; `src/app/lvgl/input/lv_drv_sdl_key.c`, `read_event()`,
+the first line of its `default:` branch, and the include that line needs; the rest in
+`src/app/ui/streaming/bridge_overlay.c` (`bridge_overlay_hints_create()`,
+`bridge_overlay_pad_start()`) and `src/app/input/tv_cursor.c` (`tv_cursor_pads_*`).
+
+rhoquinn8217, 2026-12-23: "I have the mouse default to use the TV cursor. I want a quick
+way to toggle it on or off. I was thinking about another button in the menu but it's
+full." And of the places offered, a third entry in the key at the bottom of the menu: "A
+but use the options button instead. Add this to the Desktop Mode too. Tapping options
+toggles the TV cursor and holding options stops the rebinds."
+
+What is switched is the controllers' use of the TV cursor, for the stream that is
+running. It is never the TV's own switch, upstream's "Absolute mouse mode": switching
+that off and on left webOS 23 and 24 freezing the app's screen for seconds at a time
+until the TV was unplugged (`src/app/ui/streaming/desktop_mode.c`, at L3). Paused, a
+controller's mouse moves the PC's own pointer, and a mouse connected to the TV keeps the
+TV cursor. Nothing is saved: the next stream starts with it on.
+
+Upstream's menu has no use for a controller's Start (Options on a DualSense): its key
+reader gives that button no key, and `read_event()` returns false for it. The line there
+hands every event the reader does not know to `bridge_overlay_pad_start()`, which acts
+only on a tap of that button while the menu's own page has the buttons: down with nothing
+else held and up again within 700 ms, as over the stream, where Options held stops the
+rebinds. No key is made up for it: LVGL's text boxes type a key they do not know as a
+letter.
+
+The entry is short, "TV cursor", green while it is on and dim while it is paused, and
+the key's entries stand closer together than upstream's. On a 16:9 screen the key's line
+is 326 units and upstream's two entries leave about 90 of them beside a pad's caps and
+56 beside a keyboard's (measured on the C1, 2026-12-23); "TV cursor (on)" with upstream's
+own cap for the button is about 170, and the menu has no height for a second line. While
+the key shows a keyboard's keys the entry has no mark: a keyboard has no key for it.
+Upstream's key wraps when its words are long, as in another language: an entry that
+would add a line loses its words, and then goes (`cursor_hint_fit()`).
+
+Taking either line back compiles. Without the view's, the key has no third entry and
+Options still switches. Without the reader's, Options does nothing in the menu, and the
+entry still shows the state and takes a click.
+
+**Merge guard:** "the menu's key has its TV cursor entry, after upstream's two", "a
+controller's Options reaches the menu's TV cursor switch" and the rules after them.

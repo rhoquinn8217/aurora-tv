@@ -77,9 +77,10 @@ static bridge_t *bridge_of(const void *key) {
 }
 
 /* The stream's input, when the TV cursor can take a message now: a stream that
- * takes input (no overlay up) and the TV cursor on. NULL otherwise. */
+ * takes input (no overlay up) and the TV cursor on, and not paused for the
+ * controllers (tv_cursor.h). NULL otherwise. */
 static stream_input_t *stream_takes_it(void) {
-    if (global == NULL || global->session == NULL || !tv_cursor_mode_on() ||
+    if (global == NULL || global->session == NULL || !tv_cursor_pads_on() ||
         !session_accepting_input(global->session)) {
         return NULL;
     }
@@ -138,8 +139,11 @@ void host_pointer_init(void) {
 }
 
 void host_pointer_tick(void) {
-    /* The TV cursor's on or off, for every bridge's listener. */
-    bridge_set_tv_cursor(tv_cursor_mode_on());
+    /* The TV cursor's on or off, for every bridge's listener. ⭐ Off as well while it is
+     * paused for the controllers (tv_cursor.h; rhoquinn8217, 2026-12-23): DS5-USBIP then
+     * moves the PC's own pointer with a "Use TV cursor" binding, as it does with the TV
+     * cursor off, and no message comes here. */
+    bridge_set_tv_cursor(tv_cursor_pads_on());
     SDL_AtomicLock(&s_lock);
     const unsigned n = hpq_drain(&s_queue, s_batch);
     SDL_AtomicUnlock(&s_lock);

@@ -110,6 +110,11 @@ void pad_hint_item_made(lv_obj_t *item, ui_button_t button);
 /* A keyboard is what is in use (the header). ⓘ Safe on any thread: it only stores. */
 void pad_hint_keyboard_used(void);
 
+/* The caps on screen show a keyboard's keys now, not a pad's buttons: for a hint of this
+ * fork's own that only a pad has a button for (ui/streaming/bridge_overlay.c, the menu's
+ * TV cursor entry), which then shows no mark. */
+bool pad_hint_keyboard_look(void);
+
 /* Upstream's cap for a pad's button in a list of this fork's (the header): `button` the
  * one asked for, as for button_hint_cap(), `size` high and wide, or upstream's own size
  * with 0. Drawn by upstream in the set pad_hint_family() gives, never as a key. */

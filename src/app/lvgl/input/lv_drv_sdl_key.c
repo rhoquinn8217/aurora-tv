@@ -18,6 +18,7 @@
 #include "input/bridge_keyboard.h"
 #include "ui/common/type_into_box.h"
 #include "ui/streaming/keyboard_place.h"
+#include "ui/streaming/bridge_overlay.h"
 #include "ui/common/keyboard_text.h"
 
 #if TARGET_WEBOS
@@ -445,6 +446,7 @@ static bool read_event(const SDL_Event *event, lv_drv_sdl_key_t *state) {
             state->key = LV_KEY_BACKSPACE;
             break;
         default:
+            bridge_overlay_pad_start(event);   /* This fork: Options in the stream's menu switches the TV cursor for the controllers. Why: ctmbridge/NOTES.md, "The menu's TV cursor entry". */
             /* LB / RB: menu shortcuts (stream menu, Settings sections). Same keys as UI_KEY_LB /
              * UI_KEY_RB in ui/common/button_hint.h. */
             if ((event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_CONTROLLERBUTTONUP)

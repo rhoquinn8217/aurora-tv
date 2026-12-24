@@ -569,6 +569,12 @@ static lv_obj_t *list_create(pad_family_t family, lock_keys_mode_t mode) {
         pieces_row_create(panel, family, choice, 2);
     }
     legend_toggle_row_create(panel, family);
+    /* ⭐ OPTIONS TAPPED SWITCHES THE TV CURSOR FOR THE CONTROLLERS (rhoquinn8217, 2026-12-23:
+     * "Add this to the Desktop Mode too. Tapping options toggles the TV cursor and holding
+     * options stops the rebinds."; input/tv_cursor.h, stream/input/lock_keys.c). Its row
+     * right above the hold's, made and worded as that one is, in all three lists and not
+     * the numpad's: with the numpad open a tap switches nothing. */
+    mark_row_create(panel, PAD_MARK_MENU, family, locstr("- tap to toggle TV cursor"));
     options_row_create(panel, family);
     /* ⭐ THE LIST AS WIDE AS ITS WIDEST LINE, THE HEADING WITH CLOSE AMONG THEM
      * (rhoquinn8217, 2026-11-10, at build 669, where Close sat over the heading's last

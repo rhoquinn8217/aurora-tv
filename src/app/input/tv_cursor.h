@@ -135,6 +135,52 @@ bool tv_cursor_mode_switchable(void);
 bool tv_cursor_set_mode(bool on);
 bool tv_cursor_toggle_mode(void);
 
+/* ⭐⭐ THE TV CURSOR OFF FOR THE CONTROLLERS, FOR THIS STREAM (rhoquinn8217,
+ * 2026-12-23: "I have the mouse default to use the TV cursor. I want a quick way
+ * to toggle it on or off."; and of the places offered: "A but use the options
+ * button instead. Add this to the Desktop Mode too. Tapping options toggles the
+ * TV cursor and holding options stops the rebinds."). Paused, a controller's
+ * mouse moves the PC's own pointer, as it does with the TV cursor off: the host
+ * is told only how it moved, so nothing stops at the screen's edge. Every
+ * controller's mouse: DS5-USBIP's "Use TV cursor", which is told through the
+ * bridge as it is told the switch above (input/host_pointer.c), and this app's
+ * own touchpad and stick (input/touchpad_pointer.h, stream/input/lock_keys.h).
+ * ⛔ NOT THE SWITCH ABOVE, and nothing of SDL's mouse changes. Switching that
+ * off and on left webOS 23 and 24 freezing the app's screen for seconds at a
+ * time until the TV was unplugged (ui/streaming/desktop_mode.c says how it was
+ * found). This only stops the controllers using the cursor: a mouse connected
+ * to the TV keeps it, and Settings' "Absolute mouse mode" stays as it is.
+ * ⓘ Not saved: on again when a stream starts, resumes or ends, and as the
+ * alignment bar opens. With the switch above off there is nothing to pause.
+ * ⓘ Nothing is said on the screen (2026-11-12: "you created too many messages
+ * about the cursor doesn't need explaining"): the cursor going, or showing
+ * again where it was, is the sign. logs/tv-cursor.log has each.
+ * WHERE: Options tapped in the stream's menu, and the third entry of its key
+ * (ui/streaming/bridge_overlay.h); Options tapped at Windows' lock, at a prompt
+ * and in Desktop Mode (stream/input/lock_keys.h); the control port
+ * (`cursor pads on|off`). */
+
+/* A TAP of Options: down with nothing else held, and let go within this long.
+ * The same in the menu and over the stream, where Options HELD (2 s) stops the
+ * rebinds: a hold given up early switches nothing. */
+#define TV_CURSOR_PADS_TAP_MS 700
+
+/* On for the controllers: the TV cursor on (tv_cursor_mode_on) and not paused.
+ * ➡️ What a controller's mouse asks, wherever it asked tv_cursor_mode_on. */
+bool tv_cursor_pads_on(void);
+
+/* Paused for the controllers, the TV cursor itself being on. */
+bool tv_cursor_pads_paused(void);
+
+/* On again (`on`) or paused, with `how` in the log. False with the TV cursor
+ * itself off, where nothing changes. */
+bool tv_cursor_pads_set(bool on, const char *how);
+bool tv_cursor_pads_toggle(const char *how);
+
+/* A stream started, resumed or ended: on again (ui/streaming/desktop_mode.c,
+ * which sees each). */
+void tv_cursor_pads_stream_changed(void);
+
 /* One line on the cursor that stands now. */
 void tv_cursor_describe(char *out, size_t len);
 

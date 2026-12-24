@@ -274,6 +274,10 @@ void pad_hint_keyboard_used(void) {
     SDL_AtomicSet(&s_keyboard, 1);
 }
 
+bool pad_hint_keyboard_look(void) {
+    return s_look == LOOK_KEYBOARD;
+}
+
 int pad_hint_forced(void) {
     /* Only on Auto: a set chosen in "Controller layout" stays as chosen. */
     if (app_configuration == NULL || app_configuration->controller_layout != CONTROLLER_LAYOUT_AUTO) {

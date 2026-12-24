@@ -98,8 +98,10 @@ bool touchpad_pointer_stream_stick(stream_input_t *input, float dx_px, float dy_
  * ui/streaming/desktop_mode.h). From then DS5-USBIP moves Windows' own pointer, which
  * sits under it, and this cursor would stay behind for its 4 seconds. ⓘ webOS's own
  * pointer, when a mouse has moved it, goes by itself within 5 s: this app cannot
- * hide it. */
-void touchpad_pointer_stream_hide(void);
+ * hide it.
+ * ⭐ And as the TV cursor is paused for the controllers (2026-12-23, input/tv_cursor.h):
+ * from then their mouse moves the PC's own pointer too. `why` is for the log. */
+void touchpad_pointer_stream_hide(const char *why);
 
 /* ⭐ THE TOUCHPAD'S CLICK ON AURORA'S OWN BUTTON, IN A STREAM (rhoquinn8217,
  * 2026-11-10, at a User Account Control prompt: "the touchpad's cursor goes

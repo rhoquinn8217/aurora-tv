@@ -170,6 +170,7 @@ static void cmd_help(control_job_t *job)
                "cursor [<right> <down> [<thin>]]  Aurora's TV pointer: what stands, or a shift and a\n"
                "                        thinner outline to try live, in the TV's own pixels; not saved\n"
                "cursor on|off           the TV cursor on or off, and saved, as Ctrl+Alt+Shift+M does\n"
+               "cursor pads on|off|toggle  the TV cursor paused for the controllers, this stream only, as Options does\n"
                "cursor align            open the bar that aligns the TV cursor, as Ctrl+Alt+Shift+A does\n"
                "cursor sharp|regular    the drop or webOS's own pointer, and saved, as Ctrl+Alt+Shift+C does\n"
                "cursor warp|nudge <x> <y>, cursor where  a test: webOS's pointer to a point, or moved as a mouse; where SDL has it\n"
@@ -612,6 +613,25 @@ static void cmd_cursor(control_job_t *job, const char *args)
     if (strcasecmp(args, "align") == 0) {
         cursor_align_request();
         reply(job, "OK the align bar is asked for: it opens on the interface's next pass, or says why not\n");
+        return;
+    }
+    /* The TV cursor paused for the controllers, or on again, for this stream: what
+     * Options does in the stream's menu and in Desktop Mode (input/tv_cursor.h).
+     * ⓘ Not `cursor on|off` below, the TV's own switch, which is saved. */
+    if (strncasecmp(args, "pads ", 5) == 0) {
+        const char *what = args + 5;
+        const bool toggle = strcasecmp(what, "toggle") == 0;
+        if (!toggle && strcasecmp(what, "on") != 0 && strcasecmp(what, "off") != 0) {
+            reply(job, "ERR usage: cursor pads on|off|toggle\n");
+            return;
+        }
+        const bool done = toggle ? tv_cursor_pads_toggle("the control port")
+                                 : tv_cursor_pads_set(strcasecmp(what, "on") == 0, "the control port");
+        if (!done) {
+            reply(job, "ERR the TV cursor itself is off: there is nothing to pause for the controllers\n");
+            return;
+        }
+        reply(job, "OK the TV cursor is %s for the controllers\n", tv_cursor_pads_on() ? "on" : "paused");
         return;
     }
     if (strcasecmp(args, "sharp") == 0 || strcasecmp(args, "regular") == 0) {

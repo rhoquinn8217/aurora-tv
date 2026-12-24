@@ -159,6 +159,7 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     dock_hint_bar_wrap(hints);
     button_hint_bar_add(hints, UI_BUTTON_A, locstr("Select"));
     button_hint_bar_add(hints, UI_BUTTON_B, locstr("Return to game"));
+    bridge_overlay_hints_create(controller, hints);   /* This fork: a third entry, Options switches the TV cursor for the controllers. Why: ctmbridge/NOTES.md, "The menu's TV cursor entry". */
 
     /* Shortcuts page: filled by the controller each time it opens. */
     lv_obj_t *sc_page = dock_page(dock);

@@ -1664,6 +1664,34 @@ in_order "... and goes back to it when the last controller goes" \
      src/app/input/input_gamepad.c "void app_input_close_gamepad" \
      "input->last_used_family = CONTROLLER_FAMILY_PLAYSTATION;" "set_last_used_gamepad(input, other);"
 
+# --- The TV cursor off for the controllers, by Options (rhoquinn8217, 2026-12-23) ---
+# "I want a quick way to toggle it on or off", and "A but use the options button instead.
+# Add this to the Desktop Mode too." TWO lines of ours in upstream's files: its view gives
+# the menu's key a third entry, and its key reader hands a controller's Options to the
+# switch (upstream's menu has no use for that button). Losing either compiles: no entry in
+# the key, or Options does nothing in the menu.
+# ⛔ What is switched is the controllers' use of the TV cursor (tv_cursor_pads_*), NEVER
+# the TV's own switch: switching that off and on left webOS 23 and 24 freezing until the
+# TV was unplugged. The last rule here says so of the two ways in.
+in_order "the menu's key has its TV cursor entry, after upstream's two" \
+     src/app/ui/streaming/streaming.view.c "lv_obj_t *streaming_scene_create(" \
+     "button_hint_bar_add(hints, UI_BUTTON_B, locstr(\"Return to game\"));" "bridge_overlay_hints_create(controller, hints);"
+in_order "a controller's Options reaches the menu's TV cursor switch" \
+     src/app/lvgl/input/lv_drv_sdl_key.c "static bool read_event(" \
+     "default:" "bridge_overlay_pad_start(event);"
+need "... a tap of it in Desktop Mode, at the lock and at a prompt too" \
+     src/app/stream/input/lock_keys.c "tv_cursor_pads_toggle(\"Options tapped\");"
+need "... with its row in the list" \
+     src/app/ui/streaming/lock_numpad.c "locstr(\"- tap to toggle TV cursor\")"
+need "a controller's mouse asks whether the TV cursor is on for the controllers: DS5-USBIP's" \
+     src/app/input/host_pointer.c "bridge_set_tv_cursor(tv_cursor_pads_on());"
+need "... and this app's own touchpad and stick" \
+     src/app/input/touchpad_pointer.c "if (!tv_cursor_pads_on() || s_indev == NULL"
+absent_in_function "Options never switches the TV's own cursor switch: in the menu" \
+     src/app/ui/streaming/bridge_overlay.c "static void cursor_hint_toggle(" "tv_cursor_set_mode"
+absent_in_function "... nor the pause itself, which leaves SDL's mouse alone" \
+     src/app/input/tv_cursor.c "bool tv_cursor_pads_set(" "app_set_mouse_grab"
+
 echo
 if [ "$fail" -eq 0 ]; then
     echo "⭐ merge guard: $pass checks, nothing lost"
