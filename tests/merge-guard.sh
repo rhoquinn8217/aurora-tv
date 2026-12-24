@@ -278,6 +278,19 @@ in_order "the keyboard grab leaves a bridged keyboard alone, before it grabs" \
 in_order "the keyboard grab leaves webOS's own devices alone, before it grabs" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
      "if (bridge_keyboard_node_is_webos_own(fd, path)) {" "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {"
+# ⓘ And the grab's own test of a keyboard, which upstream keeps to itself, handed out
+# for the keyboards this fork watches while no stream runs, so the launcher's key shows a
+# keyboard's keys (input/bridge_keyboard.h, "A KEYBOARD IN USE WITH NO STREAM"). A merge
+# that drops the three lines in upstream's file stops the build; one that drops the call
+# leaves the launcher's key a controller's for good.
+need "the grab's test of a keyboard is handed out for the watch with no stream" \
+     src/app/platform/webos/keyboard_evdev.c "^bool keyboard_evdev_is_keyboard(int fd) {"
+need "... and declared for it" \
+     src/app/platform/webos/keyboard_evdev.h "^bool keyboard_evdev_is_keyboard(int fd);"
+need "the keyboards watched with no stream are the grab's own" \
+     src/app/input/bridge_keyboard.c "if (!keyboard_evdev_is_keyboard(fd) || !node_has_physical_path(fd)) {"
+need "with no stream a keyboard in use is looked for" \
+     src/app/input/bridge_keyboard.c "^        idle_watch();"
 in_order "the keyboard grab records what it took" \
      src/app/platform/webos/keyboard_evdev.c "static int open_keyboards(keyboard_evdev_t *kbd) {" \
      "if (kbd->grabbed && ioctl(fd, EVIOCGRAB, 1) < 0) {" "bridge_keyboard_took(path, held);"
@@ -776,8 +789,8 @@ need "a hint's click presses its key, marked as the pointer's" \
      src/app/ui/common/pad_hint.c "key.key.windowID = PAD_HINT_WINDOW_ID;"
 need "... which the keyboard grab passes on untouched" \
      src/app/input/bridge_keyboard.c "if (event->windowID == PAD_HINT_WINDOW_ID) {"
-need_count "the keyboard grab's shortcut and its keys make the caps a keyboard's" \
-     src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 2
+need_count "the keyboard grab's shortcut and its keys, and a keyboard used with no stream, make the caps a keyboard's" \
+     src/app/input/bridge_keyboard.c "pad_hint_keyboard_used();" 3
 # A cap that changes its look draws its whole card again: anything of ours drawn with the
 # card beside the cap moves with its width (the lab's picture showed an old one left behind).
 need "a cap that changes its look draws its whole card again" \

@@ -87,6 +87,12 @@ static bool is_usb_keyboard(int fd) {
     return true;
 }
 
+/* This fork: the same test for the keyboards it watches while no stream runs, which it
+ * reads without taking (input/bridge_keyboard.h, "A KEYBOARD IN USE WITH NO STREAM"). */
+bool keyboard_evdev_is_keyboard(int fd) {
+    return is_usb_keyboard(fd);
+}
+
 static short linux_key_to_vk(unsigned code) {
     switch (code) {
         case KEY_ESC: return VK_ESCAPE;
