@@ -2,7 +2,14 @@
 
 #include "pad_marks.h"
 
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <fontconfig/fontconfig.h>
+
 #include "app.h"
+#include "ui/config.h"   /* FONT_FAMILY */
 #include "input/app_input.h"
 #include "input/input_gamepad.h"
 #include "input/loop_watch.h"
@@ -12,6 +19,20 @@
 #define GRID_WIDE 2000
 #define GRID_WIDE_SHOULDER 2400
 #define GRID_WIDE_TOUCHPAD 2800
+
+/* ⭐ THE LETTERS INSIDE A MARK: SMALL, AND CENTRED BY THEIR INK (rhoquinn8217, 2026-12-23,
+ * of the Desktop Mode Legend: "make the L1, L2, R1 and R2 text smaller and centered in the
+ * shoulder button symbols", "make the L3 and R3 text smaller and centered in the stick
+ * button symbols", "make the R and L text  smaller and centered inside the stick tilt
+ * symbols"). Until then a shoulder button's name was in the app's small type, which all
+ * but filled it, and the sticks' letters were strokes, which cannot be made smaller: at
+ * two pixels of stroke an R's bowl closes up. So all three are the app's own typeface
+ * now, in a size of their own that follows the mark's height: the type's size as so many
+ * of the mark's 2000 (a capital stands about 0.7 of it), which leaves each about three
+ * quarters as tall as it was. */
+#define TYPE_SHOULDER 1160      /* L1, R1, L2, R2 (LB, RB, LT, RT): the app's small type was about 1550 */
+#define TYPE_STICK_PRESS 650    /* L3, R3 (LS, RS) in the stick's cap: the strokes' capitals stood 660 */
+#define TYPE_STICK_TILT 740     /* R, L in the stick's ring: the strokes' capital stood 680 */
 
 /* What a mark's drawing is told, packed into its handler's user data: the family in
  * the low byte and the mark in the next, then whether it is drawn bare, without its
@@ -110,6 +131,58 @@ static void pen_words(const pen_t *pen, const lv_font_t *font, const char *words
     lv_draw_label(pen->ctx, &dsc, &area, words, NULL);
 }
 
+/* Letters centred by their INK: the outlines of the letters themselves, from the first
+ * one's left edge to the last one's right and from the tallest top to the lowest foot.
+ * Centred between two places across and two down, each the grid place a stroke of the
+ * mark's outline is drawn at (the same place twice: on that point), so the letters sit in
+ * the middle of the outline AS DRAWN, to the pixel the strokes landed on. ⓘ Not by the
+ * line they are set on, as pen_words does: a line's height and a letter's side bearings
+ * put a short word off the middle by a pixel or two, which shows inside an outline this
+ * small. In half pixels, so an odd width lands as near the middle as a pixel allows. */
+static void pen_letters(const pen_t *pen, const lv_font_t *font, const char *letters,
+                        int x_from, int x_to, int y_from, int y_to) {
+    int advance = 0;                     /* where the next letter starts */
+    int left = 0, right = 0;             /* the ink, from the first letter's start */
+    int top = INT_MIN, foot = INT_MAX;   /* the ink, above the line the letters stand on */
+    bool any = false;
+    for (const char *p = letters; *p != '\0'; ++p) {
+        lv_font_glyph_dsc_t glyph;
+        if (!lv_font_get_glyph_dsc(font, &glyph, (uint32_t) (unsigned char) p[0], (uint32_t) (unsigned char) p[1])) {
+            continue;
+        }
+        if (glyph.box_w > 0 && glyph.box_h > 0) {
+            if (!any) {
+                left = advance + glyph.ofs_x;
+            }
+            right = advance + glyph.ofs_x + glyph.box_w;
+            top = LV_MAX(top, glyph.ofs_y + glyph.box_h);
+            foot = LV_MIN(foot, glyph.ofs_y);
+            any = true;
+        }
+        advance += glyph.adv_w;
+    }
+    if (!any) {
+        return;
+    }
+    const lv_point_t from = pen_at(pen, x_from, y_from);
+    const lv_point_t to = pen_at(pen, x_to, y_to);
+    const int middle_x2 = from.x + to.x;                  /* twice the middle, across and down */
+    const int middle_y2 = from.y + to.y;
+    const int stands_at = (middle_y2 + top + foot) / 2;   /* the line the letters stand on */
+    const lv_coord_t line = lv_font_get_line_height(font);
+    lv_area_t area;
+    area.x1 = (lv_coord_t) ((middle_x2 - left - right) / 2);
+    /* ⚠️ Wider than the letters: a label breaks its line at its area's width. */
+    area.x2 = (lv_coord_t) (area.x1 + advance + line);
+    area.y1 = (lv_coord_t) (stands_at - (line - font->base_line));
+    area.y2 = (lv_coord_t) (area.y1 + line - 1);
+    lv_draw_label_dsc_t dsc;
+    lv_draw_label_dsc_init(&dsc);
+    dsc.color = pen->color;
+    dsc.font = font;
+    lv_draw_label(pen->ctx, &dsc, &area, letters, NULL);
+}
+
 static const int16_t CROSS_A[2][2] = {{660, 660}, {1340, 1340}};
 static const int16_t CROSS_B[2][2] = {{1340, 660}, {660, 1340}};
 static const int16_t SQUARE[4][2] = {{660, 660}, {1340, 660}, {1340, 1340}, {660, 1340}};
@@ -162,20 +235,12 @@ static void draw_touchpad(const pen_t *pen, pad_mark_t mark) {
     }
 }
 
-/* A stick tilted: the stick's outline, an inner ring, and its letter in strokes, as the
- * PS button's are (the app's small type is too large for a letter inside the ring). */
-static const int16_t LETTER_STICK_L[3][2] = {{860, 660}, {860, 1340}, {1150, 1340}};
-static const int16_t LETTER_STICK_R[10][2] = {{860, 1340}, {860, 660}, {1030, 660}, {1120, 695}, {1160, 775},
-                                              {1120, 855}, {1030, 890}, {860, 890}, {1030, 890}, {1180, 1340}};
-
-static void draw_stick(const pen_t *pen, pad_mark_t mark) {
+/* A stick tilted: the stick's outline, an inner ring, and its letter in the middle of the
+ * ring (pen_letters). ⓘ In strokes until 2026-12-23, as the PS button's letters are. */
+static void draw_stick(const pen_t *pen, const lv_font_t *font, pad_mark_t mark) {
     pen_circle(pen, 1000, 1000, 900);
     pen_circle(pen, 1000, 1000, 650);
-    if (mark == PAD_MARK_STICK_R) {
-        pen_path(pen, LETTER_STICK_R, 10, false);
-    } else {
-        pen_path(pen, LETTER_STICK_L, 3, false);
-    }
+    pen_letters(pen, font, mark == PAD_MARK_STICK_R ? "R" : "L", 1000, 1000, 1000, 1000);
 }
 
 /* A stick pressed: a solid flat arrow, pointing down, over an outline of the stick's
@@ -185,18 +250,10 @@ static const int16_t STICK_CAP[10][2] = {{400, 840}, {1600, 840}, {1860, 1060}, 
                                          {1600, 1860}, {400, 1860}, {400, 1240}, {140, 1240}, {140, 1060}};
 
 /* ⭐ ITS NAME INSIDE THE CAP (rhoquinn8217, 2026-11-14: "The L3 symbol needs L3 inside of
- * it"; "add the R3 symbol"): L3 or R3, an Xbox pad's LS or RS, in strokes, the two
- * letters centred and 660 high. */
-static const int16_t PRESS_L3_A[3][2] = {{658, 1060}, {658, 1720}, {939, 1720}};
-static const int16_t PRESS_L3_B[17][2] = {{1049, 1142}, {1107, 1082}, {1185, 1060}, {1264, 1082}, {1322, 1142}, {1342, 1225}, {1322, 1308}, {1264, 1368}, {1185, 1390}, {1264, 1412}, {1322, 1472}, {1342, 1555}, {1322, 1638}, {1264, 1698}, {1185, 1720}, {1107, 1698}, {1049, 1638}};
-static const int16_t PRESS_LS_A[3][2] = {{648, 1060}, {648, 1720}, {929, 1720}};
-static const int16_t PRESS_LS_B[17][2] = {{1332, 1142}, {1274, 1082}, {1196, 1060}, {1117, 1082}, {1060, 1142}, {1039, 1225}, {1060, 1308}, {1117, 1368}, {1196, 1390}, {1274, 1412}, {1332, 1472}, {1352, 1555}, {1332, 1638}, {1274, 1698}, {1196, 1720}, {1117, 1698}, {1060, 1638}};
-static const int16_t PRESS_R3_A[10][2] = {{643, 1720}, {643, 1060}, {808, 1060}, {896, 1094}, {934, 1172}, {896, 1249}, {808, 1283}, {643, 1283}, {808, 1283}, {954, 1720}};
-static const int16_t PRESS_R3_B[17][2] = {{1064, 1142}, {1122, 1082}, {1200, 1060}, {1278, 1082}, {1336, 1142}, {1357, 1225}, {1336, 1308}, {1278, 1368}, {1200, 1390}, {1278, 1412}, {1336, 1472}, {1357, 1555}, {1336, 1638}, {1278, 1698}, {1200, 1720}, {1122, 1698}, {1064, 1638}};
-static const int16_t PRESS_RS_A[10][2] = {{633, 1720}, {633, 1060}, {798, 1060}, {885, 1094}, {924, 1172}, {885, 1249}, {798, 1283}, {633, 1283}, {798, 1283}, {944, 1720}};
-static const int16_t PRESS_RS_B[17][2] = {{1346, 1142}, {1289, 1082}, {1210, 1060}, {1132, 1082}, {1074, 1142}, {1054, 1225}, {1074, 1308}, {1132, 1368}, {1210, 1390}, {1289, 1412}, {1346, 1472}, {1367, 1555}, {1346, 1638}, {1289, 1698}, {1210, 1720}, {1132, 1698}, {1074, 1638}};
-
-static void draw_stick_press(const pen_t *pen, pad_mark_t mark, pad_family_t family) {
+ * it"; "add the R3 symbol"): L3 or R3, an Xbox pad's LS or RS, in the middle of the cap
+ * (pen_letters): between the stem's two sides, and between the cap's top line and its
+ * foot. ⓘ In strokes 660 high until 2026-12-23, which sat low in the cap. */
+static void draw_stick_press(const pen_t *pen, const lv_font_t *font, pad_mark_t mark, pad_family_t family) {
     pen_fill(pen, 880, 220, 1120, 360);
     for (int y = 360; y <= 690; y += 40) {
         const int half = (690 - y) * 460 / 330;
@@ -205,13 +262,8 @@ static void draw_stick_press(const pen_t *pen, pad_mark_t mark, pad_family_t fam
     pen_path(pen, STICK_CAP, 10, true);
     const bool right = mark == PAD_MARK_STICK_PRESS_R;
     const bool xbox = family == PAD_FAMILY_XBOX;
-    if (!right) {
-        pen_path(pen, xbox ? PRESS_LS_A : PRESS_L3_A, 3, false);
-        pen_path(pen, xbox ? PRESS_LS_B : PRESS_L3_B, 17, false);
-    } else {
-        pen_path(pen, xbox ? PRESS_RS_A : PRESS_R3_A, 10, false);
-        pen_path(pen, xbox ? PRESS_RS_B : PRESS_R3_B, 17, false);
-    }
+    pen_letters(pen, font, right ? (xbox ? "RS" : "R3") : (xbox ? "LS" : "L3"),
+                STICK_CAP[0][0], STICK_CAP[1][0], STICK_CAP[0][1], STICK_CAP[5][1]);
 }
 
 static void draw_dpad(const pen_t *pen, pad_mark_t mark) {
@@ -236,7 +288,8 @@ static void draw_dpad(const pen_t *pen, pad_mark_t mark) {
 
 static void draw_shoulder(const pen_t *pen, const lv_font_t *font, const char *name) {
     pen_path(pen, SHOULDER, 12, true);
-    pen_words(pen, font, name);
+    /* Between its two sides, and between its top line and its foot. */
+    pen_letters(pen, font, name, SHOULDER[0][0], SHOULDER[11][0], SHOULDER[5][1], SHOULDER[0][1]);
 }
 
 /* A round button: its circle, unless the place has a ring of its own (`circled` false:
@@ -382,9 +435,9 @@ static void mark_draw_body(lv_event_t *event) {
     const lv_font_t *font = lv_obj_get_style_text_font(obj, LV_PART_MAIN);
     if (mark_is_stick(mark)) {
         if (mark == PAD_MARK_STICK_PRESS || mark == PAD_MARK_STICK_PRESS_R) {
-            draw_stick_press(&pen, mark, family);
+            draw_stick_press(&pen, font, mark, family);
         } else {
-            draw_stick(&pen, mark);
+            draw_stick(&pen, font, mark);
         }
     } else if (mark_is_touchpad(mark)) {
         draw_touchpad(&pen, mark);
@@ -395,6 +448,77 @@ static void mark_draw_body(lv_event_t *event) {
     } else {
         draw_round(&pen, font, mark, family, !bare);
     }
+}
+
+/* ---------------------------------------------------- the marks' own type -- */
+
+/* The app's typeface in the sizes the marks' letters take (TYPE_SHOULDER and the rest):
+ * the app's own sets hold four sizes, the smallest of them too large for a stick's cap.
+ * Made the first time a mark of that size is, from the file util/font.c takes its sets
+ * from, and kept for as long as the app runs. An even number of pixels, so the legend's
+ * marks and the numpad's, two pixels apart in height, share one. */
+#define MARK_FONTS_MAX 8
+
+typedef struct {
+    int px;
+    lv_font_t *font;   /* NULL: it could not be made */
+} mark_font_t;
+
+static mark_font_t s_mark_fonts[MARK_FONTS_MAX];
+static int s_mark_font_n = 0;
+static char *s_mark_font_file = NULL;
+static bool s_mark_font_file_asked = false;
+
+static const char *mark_font_file(void) {
+    if (s_mark_font_file_asked) {
+        return s_mark_font_file;
+    }
+    s_mark_font_file_asked = true;
+    FcPattern *pattern = FcNameParse((const FcChar8 *) FONT_FAMILY);
+    if (pattern == NULL) {
+        return NULL;
+    }
+    FcConfigSubstitute(NULL, pattern, FcMatchPattern);
+    FcDefaultSubstitute(pattern);
+    FcResult result;
+    FcPattern *match = FcFontMatch(NULL, pattern, &result);
+    FcPatternDestroy(pattern);
+    if (match == NULL) {
+        return NULL;
+    }
+    FcChar8 *file = NULL;
+    if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file != NULL) {
+        s_mark_font_file = strdup((const char *) file);
+    }
+    FcPatternDestroy(match);
+    return s_mark_font_file;
+}
+
+/* The typeface `type` of the mark's 2000 high, for a mark `height` pixels high; or
+ * `otherwise`, the app's small type, when it cannot be made. */
+static const lv_font_t *mark_font(lv_coord_t height, int type, const lv_font_t *otherwise) {
+    int px = ((int) height * type + GRID_HIGH / 2) / GRID_HIGH;
+    px = LV_MAX((px + 1) & ~1, 8);
+    for (int i = 0; i < s_mark_font_n; i++) {
+        if (s_mark_fonts[i].px == px) {
+            return s_mark_fonts[i].font != NULL ? s_mark_fonts[i].font : otherwise;
+        }
+    }
+    if (s_mark_font_n >= MARK_FONTS_MAX) {
+        return otherwise;
+    }
+    lv_font_t *made = NULL;
+    const char *file = mark_font_file();
+    if (file != NULL) {
+        lv_ft_info_t info = {.name = file, .style = FT_FONT_STYLE_NORMAL, .weight = (uint16_t) px};
+        if (lv_ft_font_init(&info)) {
+            made = info.font;
+        }
+    }
+    s_mark_fonts[s_mark_font_n].px = px;
+    s_mark_fonts[s_mark_font_n].font = made;
+    s_mark_font_n++;
+    return made != NULL ? made : otherwise;
 }
 
 static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t family, lv_coord_t height,
@@ -409,8 +533,17 @@ static lv_obj_t *mark_create(lv_obj_t *parent, pad_mark_t mark, pad_family_t fam
                     height);
     lv_obj_set_style_text_color(obj, color, 0);
     /* The small type a legend is written in: a letter in a mark at a keyboard's
-     * hint height still clears the circle. */
-    lv_obj_set_style_text_font(obj, lv_theme_get_font_small(parent), 0);
+     * hint height still clears the circle. A shoulder button's name and a stick's
+     * letters take the marks' own, smaller (TYPE_SHOULDER and the rest). */
+    const lv_font_t *font = lv_theme_get_font_small(parent);
+    if (mark_is_shoulder(mark)) {
+        font = mark_font(height, TYPE_SHOULDER, font);
+    } else if (mark == PAD_MARK_STICK_PRESS || mark == PAD_MARK_STICK_PRESS_R) {
+        font = mark_font(height, TYPE_STICK_PRESS, font);
+    } else if (mark == PAD_MARK_STICK_R || mark == PAD_MARK_STICK_L) {
+        font = mark_font(height, TYPE_STICK_TILT, font);
+    }
+    lv_obj_set_style_text_font(obj, font, 0);
     const intptr_t packed = how | ((intptr_t) mark << 8) | (intptr_t) family;
     lv_obj_add_event_cb(obj, mark_draw, LV_EVENT_DRAW_MAIN, (void *) packed);
     return obj;

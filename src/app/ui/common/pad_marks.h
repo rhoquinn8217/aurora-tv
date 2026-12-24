@@ -66,7 +66,10 @@ typedef enum {
      * of the stick with its letter, R or L ("remove the arrow on the stick for mouse and
      * scroll"; "make them a little bigger when you build it"); and a stick pressed, L3
      * and R3: a solid flat arrow over an outline of the stick's cap ("outline of the
-     * stick but solid arrow", "the same as the text color"). The same on every pad. */
+     * stick but solid arrow", "the same as the text color"). The same on every pad.
+     * ⭐ Their letters, and a shoulder button's name, are in the app's typeface, small and
+     * in the middle of the outline (2026-12-23: "smaller and centered"; pad_marks.c,
+     * TYPE_SHOULDER). */
     PAD_MARK_STICK_R,
     PAD_MARK_STICK_L,
     PAD_MARK_STICK_PRESS,     /* L3 (an Xbox pad's LS), its name inside the cap */
