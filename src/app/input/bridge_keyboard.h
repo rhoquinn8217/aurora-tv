@@ -106,6 +106,8 @@
  * use, and nothing else is done with what is read. webOS's own devices are
  * left out, as the grab leaves them, so the remote never counts. ⛔ Closed
  * the moment a stream starts, a device goes, or another app is in front.
+ * ⛔ A node that cannot be a keyboard is never opened: closing one stalls
+ * the app's loop some 40 ms on these sets (idle_may_be_keyboard).
  *
  * ⓘ What the grab holds and reads, each shortcut, each look-again and who gave
  * the overlay its keys are written to logs/tv-keyboard.log, where they can be

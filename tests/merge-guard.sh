@@ -289,6 +289,8 @@ need "... and declared for it" \
      src/app/platform/webos/keyboard_evdev.h "^bool keyboard_evdev_is_keyboard(int fd);"
 need "the keyboards watched with no stream are the grab's own" \
      src/app/input/bridge_keyboard.c "if (!keyboard_evdev_is_keyboard(fd) || !node_has_physical_path(fd)) {"
+need "a node that cannot be a keyboard is never opened by the watch: a close stalls the loop" \
+     src/app/input/bridge_keyboard.c "if (idle_holds(number) || !idle_may_be_keyboard(number)) {"
 need "with no stream a keyboard in use is looked for" \
      src/app/input/bridge_keyboard.c "^        idle_watch();"
 in_order "the keyboard grab records what it took" \
